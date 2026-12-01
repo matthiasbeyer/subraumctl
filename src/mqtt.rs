@@ -18,7 +18,6 @@ pub const STATUS_TOPICS: &[&str] = &[
     TOPIC_ALERT_CONDITION,
     "light/esp/status/#",
     "light/esp/state",
-    "knob/get/#",
     "smoothie/#",
 ];
 

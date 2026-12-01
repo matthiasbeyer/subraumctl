@@ -8,7 +8,6 @@ use clap::ValueEnum;
 use serde_json::json;
 use thiserror::Error;
 
-use crate::knob::{Knob, format_value};
 use crate::white_light;
 
 pub const TOPIC_DMX: &str = "edi/cmd/dmx";
@@ -19,8 +18,6 @@ pub const TOPIC_RADIATION_MAKE: &str = "Rundumleuchte/Gelblicht";
 pub const TOPIC_RADIATION_HACK: &str = "Rundumleuchte/Blaulicht";
 pub const TOPIC_ALERT_CONDITION: &str = "heimdallr/alert/condition";
 pub const TOPIC_SMOOTHIE_PREFIX: &str = "smoothie/";
-pub const TOPIC_KNOB_GET_PREFIX: &str = "knob/get/";
-pub const TOPIC_KNOB_SET_PREFIX: &str = "knob/set/";
 pub const TOPIC_WHITE_LIGHT_REQUEST_PREFIX: &str = "light/esp/request/";
 pub const TOPIC_WHITE_LIGHT_STATUS_PREFIX: &str = "light/esp/status/";
 pub const TOPIC_WHITE_LIGHT_STATE: &str = "light/esp/state";
@@ -486,10 +483,6 @@ pub enum ControlCommand {
     Telinit {
         on: bool,
     },
-    KnobSet {
-        knob: Knob,
-        value: f64,
-    },
     SmoothieRelay {
         relay: SmoothieRelay,
         on: bool,
@@ -523,8 +516,6 @@ pub enum ActionError {
     NoCellsSelected,
     #[error("unknown white-light cell '{0}'")]
     UnknownCell(String),
-    #[error("knob value must be finite")]
-    NonFiniteValue,
     #[error("MQTT topic must not be empty")]
     EmptyTopic,
 }
@@ -592,16 +583,6 @@ impl ControlCommand {
                 .to_string(),
                 retain: false,
             }]),
-            Self::KnobSet { knob, value } => {
-                if !value.is_finite() {
-                    return Err(ActionError::NonFiniteValue);
-                }
-                Ok(vec![Action::Publish {
-                    topic: format!("{TOPIC_KNOB_SET_PREFIX}{}", knob.name()),
-                    payload: value.to_string(),
-                    retain: false,
-                }])
-            }
             Self::SmoothieRelay { relay, on } => Ok(vec![Action::Http {
                 url: smoothie_url.to_string(),
                 body: format!(
@@ -696,9 +677,6 @@ impl ControlCommand {
             Self::Radiation { target } => format!("radiation emitter {}", target.label()),
             Self::Sob { sound } => format!("sob sound {}", sound.label()),
             Self::Telinit { on } => format!("telinit {}", if *on { "on (4)" } else { "off (0)" }),
-            Self::KnobSet { knob, value } => {
-                format!("set knob {} = {}", knob.name(), format_value(*value))
-            }
             Self::SmoothieRelay { relay, on } => format!(
                 "smoothiesaur relay {} {}",
                 relay.label(),
@@ -863,24 +841,6 @@ mod tests {
             .unwrap();
         assert_eq!(off[0].payload(), r#"{"args":"0"}"#);
         assert!(ControlCommand::Telinit { on: false }.destructive());
-    }
-
-    #[test]
-    fn knob_set_uses_the_topic_name_and_decimal_string() {
-        let actions = ControlCommand::KnobSet {
-            knob: Knob::PulseLead,
-            value: 0.25,
-        }
-        .expand("http://example/command")
-        .unwrap();
-        assert_eq!(
-            actions[0],
-            Action::Publish {
-                topic: "knob/set/pulseLead".to_string(),
-                payload: "0.25".to_string(),
-                retain: false,
-            }
-        );
     }
 
     #[test]

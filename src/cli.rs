@@ -10,7 +10,6 @@ use clap::{Args, Parser, Subcommand, ValueEnum};
 
 use crate::action::{DmxAnimation, DmxGroup, Outlet, RadiationTarget, SmoothieRelay, SobSound};
 use crate::color::ThemePreset;
-use crate::knob::Knob;
 use crate::mqtt::DEFAULT_BROKER;
 use crate::music::StationId;
 use crate::smoothiesaur::DEFAULT_SMOOTHIE_URL;
@@ -20,7 +19,7 @@ use crate::smoothiesaur::DEFAULT_SMOOTHIE_URL;
     name = "subraumctl",
     version = env!("SUBRAUMCTL_VERSION"),
     about = "Control the subraum over MQTT and EDI AMQP",
-    long_about = "subraumctl controls the subraum lights, outlets, alerts, animation knobs and \
+    long_about = "subraumctl controls the subraum lights, outlets, alerts and \
 smoothiesaur over MQTT (TCP) and HTTP, heating and Pizzamat food orders over EDI AMQP, \
 and room climate and power readings over InfluxDB HTTP. \
 It also provides a keyboard-driven ratatui TUI \
@@ -31,8 +30,7 @@ Default: tcp://mqtt.subraum.c3pb.de:1883 (override with --broker or SUBRAUMCTL_B
 Examples:\n\
   subraumctl dmx subraum.all rainbow\n\
   subraumctl white-light apply --warm 128 --cold 200 --all\n\
-  subraumctl knob set cx 42\n\
-  subraumctl tui --view animation --accent-color teal\n\
+  subraumctl tui --view lighting --accent-color teal\n\
   subraumctl tui --theme high-contrast --error-color 'rgb(255,80,80)'\n\
   subraumctl man --output-dir ./man"
 )]
@@ -239,12 +237,6 @@ pub enum CliCommand {
     )]
     System(SystemArgs),
 
-    /// Read or set animation knobs on knob/get/<name> and knob/set/<name>
-    #[command(
-        after_help = "Examples:\n  subraumctl knob list\n  subraumctl knob get phase\n  subraumctl knob set cx 42\n  subraumctl knob watch cx cy cz"
-    )]
-    Knob(KnobArgs),
-
     /// Control the smoothiesaur over its HTTP command endpoint
     ///
     /// Relay and laser commands are plain HTTP POSTs to --smoothiesaur-url.
@@ -300,7 +292,7 @@ pub enum CliCommand {
 
     /// Subscribe to a topic and print messages
     #[command(
-        after_help = "Examples:\n  subraumctl subscribe 'knob/get/#' --count 10\n  subraumctl subscribe 'light/esp/status/#' --count 0 --wait 30"
+        after_help = "Examples:\n  subraumctl subscribe 'light/esp/status/#' --count 10\n  subraumctl subscribe 'smoothie/#' --count 0 --wait 30"
     )]
     Subscribe(SubscribeArgs),
 
@@ -312,7 +304,7 @@ pub enum CliCommand {
 
     /// Start the interactive keyboard-driven TUI
     #[command(
-        after_help = "Examples:\n  subraumctl tui\n  subraumctl tui --view animation --accent-color teal\n  subraumctl tui --view heizung\n  subraumctl tui --theme high-contrast --error-color 'rgb(255,80,80)'\n  subraumctl tui --no-safe-mode"
+        after_help = "Examples:\n  subraumctl tui\n  subraumctl tui --view lighting --accent-color teal\n  subraumctl tui --view heizung\n  subraumctl tui --theme high-contrast --error-color 'rgb(255,80,80)'\n  subraumctl tui --no-safe-mode"
     )]
     Tui(TuiArgs),
 
@@ -491,42 +483,6 @@ pub enum SystemCommand {
         /// Desired state
         #[arg(value_enum)]
         state: OnOff,
-    },
-}
-
-#[derive(Args, Debug)]
-pub struct KnobArgs {
-    #[command(subcommand)]
-    pub command: KnobCommand,
-}
-
-#[derive(Subcommand, Debug)]
-pub enum KnobCommand {
-    /// List all knobs with their ranges and open flags
-    List,
-
-    /// Read the current value of a knob
-    Get {
-        /// Knob name
-        #[arg(value_enum)]
-        knob: Knob,
-    },
-
-    /// Set a knob value
-    Set {
-        /// Knob name
-        #[arg(value_enum)]
-        knob: Knob,
-
-        /// New value
-        value: f64,
-    },
-
-    /// Watch knob/get/<name> updates (all knobs when no names are given)
-    Watch {
-        /// Knob names to watch
-        #[arg(value_enum)]
-        knobs: Vec<Knob>,
     },
 }
 
@@ -735,8 +691,6 @@ pub enum MonitorKind {
     Alert,
     #[value(name = "white-light", alias = "white_light")]
     WhiteLight,
-    #[value(name = "knobs")]
-    Knobs,
     #[value(name = "smoothiesaur", alias = "smoothie")]
     Smoothie,
     #[value(name = "all")]
@@ -768,8 +722,6 @@ pub enum TuiView {
     Alerts,
     #[value(name = "system")]
     System,
-    #[value(name = "animation")]
-    Animation,
     #[value(name = "smoothiesaur", alias = "smoothie")]
     Smoothie,
     #[value(name = "audio")]

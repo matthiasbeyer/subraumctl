@@ -31,7 +31,6 @@ pub enum Group {
     Outlet,
     Alert,
     System,
-    Knob,
     Smoothiesaur,
     Status,
     Publish,
@@ -44,13 +43,12 @@ pub enum Group {
 }
 
 impl Group {
-    pub const ALL: [Self; 15] = [
+    pub const ALL: [Self; 14] = [
         Self::Dmx,
         Self::WhiteLight,
         Self::Outlet,
         Self::Alert,
         Self::System,
-        Self::Knob,
         Self::Smoothiesaur,
         Self::Status,
         Self::Publish,
@@ -69,7 +67,6 @@ impl Group {
             Self::Outlet => "outlet",
             Self::Alert => "alert",
             Self::System => "system",
-            Self::Knob => "knob",
             Self::Smoothiesaur => "smoothiesaur",
             Self::Status => "status",
             Self::Publish => "publish",
@@ -88,7 +85,6 @@ impl Group {
                 self,
                 Self::WhiteLight
                     | Self::Alert
-                    | Self::Knob
                     | Self::Smoothiesaur
                     | Self::Status
                     | Self::Heizung
@@ -230,9 +226,9 @@ mod tests {
             "tool = {}",
             "[tools]\nknbo = 'r'",
             "[tools]\nsubscribe = 'r'",
-            "[tools]\nknob = 'rw'",
-            "[tools]\nknob = true",
-            "[tools]\nknob = 'r'\nknob = 'w'",
+            "[tools]\nalert = 'rw'",
+            "[tools]\nalert = true",
+            "[tools]\nalert = 'r'\nalert = 'w'",
         ] {
             assert!(toml::from_str::<Config>(input).is_err(), "{input}");
         }

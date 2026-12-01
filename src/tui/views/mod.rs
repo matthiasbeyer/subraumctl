@@ -9,7 +9,6 @@ use super::app::{App, Section};
 use crate::color::Theme;
 
 pub mod alerts;
-pub mod animation;
 pub mod audio;
 pub mod climate;
 pub mod heizung;
@@ -36,7 +35,6 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &mut App) {
         Section::Alerts => alerts::draw(frame, area, app),
         Section::Audio => audio::draw(frame, area, app),
         Section::System => system::draw(frame, area, app),
-        Section::Animation => animation::draw(frame, area, app),
         Section::Smoothie => smoothie::draw(frame, area, app),
         Section::Theme => theme::draw(frame, area, app),
         Section::Pizzamat => pizzamat::draw(frame, area, app),

@@ -606,7 +606,7 @@ fn reads_respect_no_connect_refresh_after_submission_and_preserve_stale_values_o
     app.on_tick();
     assert!(rx.try_recv().is_err());
     assert!(screen(&mut app).contains("outcome unknown"));
-    assert_eq!(Section::Strichliste.bit(), 0x10000);
+    assert_eq!(Section::Strichliste.bit(), 0x8000);
 }
 
 #[tokio::test]

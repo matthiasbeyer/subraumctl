@@ -444,10 +444,10 @@ mod tests {
         assert!(screen(&mut app).contains("No matches"));
         assert_eq!(app.soundboard.focus, 0);
         assert!(!app.soundboard.truncated);
-        assert_eq!(Section::Soundboard.bit(), 0x8000);
+        assert_eq!(Section::Soundboard.bit(), 0x4000);
         assert_eq!(
             Section::ALL.len(),
-            16 + cfg!(feature = "strichliste") as usize
+            15 + cfg!(feature = "strichliste") as usize
         );
         #[cfg(not(feature = "strichliste"))]
         assert_eq!(Section::Soundboard.next(), Section::Overview);
@@ -459,7 +459,7 @@ mod tests {
             "literal".into(),
         );
         assert_eq!(entry.transport, "amqp");
-        assert_eq!(entry.sections, 0x8001);
+        assert_eq!(entry.sections, 0x4001);
         assert!(!entry.detail().contains("SECRET"));
         assert_eq!(
             super::super::traffic::sections_for_topic(crate::action::TOPIC_SOB)

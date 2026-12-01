@@ -137,7 +137,6 @@ fn description(section: Section) -> &'static str {
         Section::Outlets => "simple power outlets",
         Section::Alerts => "radiation emitters and sob sounds",
         Section::System => "telinit",
-        Section::Animation => "animation knobs",
         Section::Smoothie => "relays, laser and coolant status",
         Section::Audio => "room mute, volume and audio routing",
         Section::Theme => "TUI colors and palette",

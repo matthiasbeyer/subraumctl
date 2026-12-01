@@ -17,7 +17,7 @@ mod strichliste;
 use std::future::Future;
 use std::sync::Arc;
 
-use crate::{knob::KNOB_SPECS, white_light};
+use crate::white_light;
 use eyre::Result;
 use rmcp::RoleServer;
 use rmcp::model::{CallToolResult, ContentBlock, Tool, ToolAnnotations};
@@ -124,19 +124,6 @@ pub(super) fn register<B: super::backend::Backend>(
             Ok(json!({"cells": white_light::CELLS.iter().map(|cell|
                 json!({"id": cell.id, "group": cell.group.label()})
             ).collect::<Vec<_>>()}))
-        },
-    )?;
-    add(
-        server,
-        "knob_list",
-        "List animation knobs, ranges and open range boundaries.",
-        Group::Knob,
-        Access::Read,
-        |_: Empty, _| async {
-            Ok(json!({"knobs": KNOB_SPECS.iter().map(|spec| json!({
-                "name": spec.name, "min": spec.min, "max": spec.max,
-                "open_min": spec.open_min, "open_max": spec.open_max
-            })).collect::<Vec<_>>()}))
         },
     )
 }

@@ -9,17 +9,16 @@ use clap::CommandFactory;
 use eyre::{Result, WrapErr, eyre};
 
 use crate::action::{
-    Action, ControlCommand, SmoothieRelay, TOPIC_ALERT_CONDITION, TOPIC_KNOB_GET_PREFIX,
-    TOPIC_SMOOTHIE_PREFIX, TOPIC_WHITE_LIGHT_STATUS_PREFIX,
+    Action, ControlCommand, SmoothieRelay, TOPIC_ALERT_CONDITION, TOPIC_SMOOTHIE_PREFIX,
+    TOPIC_WHITE_LIGHT_STATUS_PREFIX,
 };
 use crate::cli::{
-    AlertCommand, Cli, CliCommand, CompletionsArgs, GlobalArgs, KnobCommand, ManArgs, MonitorArgs,
-    MonitorKind, MusicCommand, PublishArgs, SmoothieCommand, SubscribeArgs, SystemCommand, TuiArgs,
+    AlertCommand, Cli, CliCommand, CompletionsArgs, GlobalArgs, ManArgs, MonitorArgs, MonitorKind,
+    MusicCommand, PublishArgs, SmoothieCommand, SubscribeArgs, SystemCommand, TuiArgs,
     WhiteLightCommand,
 };
 use crate::color::{Theme, ThemeRole, parse_color};
 use crate::decode::{parse_alert, parse_bool};
-use crate::knob::{KNOB_SPECS, Knob, format_value};
 use crate::mqtt::{self, MqttOptions};
 use crate::output;
 use crate::smoothiesaur::{
@@ -84,14 +83,6 @@ pub async fn run(cli: Cli) -> Result<()> {
             SystemCommand::Telinit { state } => {
                 execute_command(&global, &ControlCommand::Telinit { on: state.is_on() }).await
             }
-        },
-        CliCommand::Knob(args) => match args.command {
-            KnobCommand::List => print_knobs(global.json, global.quiet),
-            KnobCommand::Get { knob } => knob_get(&global, knob),
-            KnobCommand::Set { knob, value } => {
-                execute_command(&global, &ControlCommand::KnobSet { knob, value }).await
-            }
-            KnobCommand::Watch { knobs } => knob_watch(&global, knobs).await,
         },
         CliCommand::Smoothiesaur(args) => match args.command {
             SmoothieCommand::Relay { relay, state } => {
@@ -640,99 +631,6 @@ fn print_cells(json: bool, quiet: bool) -> Result<()> {
     Ok(())
 }
 
-fn print_knobs(json: bool, quiet: bool) -> Result<()> {
-    if json {
-        for spec in KNOB_SPECS {
-            println!(
-                "{}",
-                serde_json::to_string(&serde_json::json!({
-                    "name": spec.name,
-                    "min": spec.min,
-                    "max": spec.max,
-                    "open_min": spec.open_min,
-                    "open_max": spec.open_max,
-                }))?
-            );
-        }
-    } else if !quiet {
-        println!("{:<12} {:>8} {:>8}  OPEN", "NAME", "MIN", "MAX");
-        for spec in KNOB_SPECS {
-            let open = match (spec.open_min, spec.open_max) {
-                (true, true) => "both",
-                (true, false) => "min",
-                (false, true) => "max",
-                (false, false) => "",
-            };
-            println!(
-                "{:<12} {:>8} {:>8}  {}",
-                spec.name,
-                format_value(spec.min),
-                format_value(spec.max),
-                open
-            );
-        }
-    }
-    Ok(())
-}
-
-fn knob_get(global: &GlobalArgs, knob: Knob) -> Result<()> {
-    let topic = format!("{TOPIC_KNOB_GET_PREFIX}{}", knob.name());
-    if global.dry_run {
-        return output::print_info(
-            &format!("dry-run: subscribe {topic}"),
-            global.json,
-            global.quiet,
-        );
-    }
-    let options = options_from_global(global);
-    let messages = collect_messages(&options, &[topic], wait_deadline(global.wait), Some(1))?;
-    let Some((_, payload)) = messages.first() else {
-        return Err(eyre!("no value received for knob {}", knob.name()));
-    };
-    let value = payload.trim().parse::<f64>().unwrap_or(f64::NAN);
-    output::print_decoded(
-        &format!("{TOPIC_KNOB_GET_PREFIX}{}", knob.name()),
-        &format!("knob {} = {}", knob.name(), format_value(value)),
-        global.json,
-        global.quiet,
-    )
-}
-
-async fn knob_watch(global: &GlobalArgs, knobs: Vec<Knob>) -> Result<()> {
-    let topics: Vec<String> = if knobs.is_empty() {
-        vec![format!("{TOPIC_KNOB_GET_PREFIX}#")]
-    } else {
-        knobs
-            .iter()
-            .map(|knob| format!("{TOPIC_KNOB_GET_PREFIX}{}", knob.name()))
-            .collect()
-    };
-    if global.dry_run {
-        return output::print_info(
-            &format!("dry-run: subscribe {}", topics.join(", ")),
-            global.json,
-            global.quiet,
-        );
-    }
-    let options = options_from_global(global);
-    let json = global.json;
-    let quiet = global.quiet;
-    tokio::task::spawn_blocking(move || -> Result<()> {
-        stream_messages(&options, &topics, None, None, |topic, payload| {
-            let name = topic.strip_prefix(TOPIC_KNOB_GET_PREFIX).unwrap_or(topic);
-            let value = payload.trim().parse::<f64>().unwrap_or(f64::NAN);
-            output::print_decoded(
-                topic,
-                &format!("knob {name} = {}", format_value(value)),
-                json,
-                quiet,
-            )
-        })
-    })
-    .await??;
-    Ok(())
-}
-
 async fn alert_led(global: &GlobalArgs, watch: bool) -> Result<()> {
     let topic = TOPIC_ALERT_CONDITION.to_string();
     if global.dry_run {
@@ -1008,12 +906,10 @@ async fn monitor(global: &GlobalArgs, args: MonitorArgs) -> Result<()> {
         MonitorKind::WhiteLight => {
             topics.push(format!("{TOPIC_WHITE_LIGHT_STATUS_PREFIX}#"));
         }
-        MonitorKind::Knobs => topics.push(format!("{TOPIC_KNOB_GET_PREFIX}#")),
         MonitorKind::Smoothie => topics.push(format!("{TOPIC_SMOOTHIE_PREFIX}#")),
         MonitorKind::All => {
             topics.push(TOPIC_ALERT_CONDITION.to_string());
             topics.push(format!("{TOPIC_WHITE_LIGHT_STATUS_PREFIX}#"));
-            topics.push(format!("{TOPIC_KNOB_GET_PREFIX}#"));
             topics.push(format!("{TOPIC_SMOOTHIE_PREFIX}#"));
         }
     }
@@ -1042,14 +938,6 @@ async fn monitor(global: &GlobalArgs, args: MonitorArgs) -> Result<()> {
         stream_messages(&options, &topics, deadline, None, |topic, payload| {
             if topic.starts_with(TOPIC_SMOOTHIE_PREFIX) {
                 print_smoothie_message(&mut smoothie, topic, payload, json, quiet)
-            } else if let Some(name) = topic.strip_prefix(TOPIC_KNOB_GET_PREFIX) {
-                let value = payload.trim().parse::<f64>().unwrap_or(f64::NAN);
-                output::print_decoded(
-                    topic,
-                    &format!("knob {name} = {}", format_value(value)),
-                    json,
-                    quiet,
-                )
             } else if let Some(id) = topic.strip_prefix(TOPIC_WHITE_LIGHT_STATUS_PREFIX) {
                 let state = if parse_bool(payload) { "on" } else { "off" };
                 output::print_decoded(topic, &format!("white-light {id} = {state}"), json, quiet)

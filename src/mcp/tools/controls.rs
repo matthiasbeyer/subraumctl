@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use eyre::{Result, ensure};
+use eyre::Result;
 use rmcp::schemars::{self, JsonSchema};
 use serde::Deserialize;
 
@@ -8,7 +8,6 @@ use super::super::backend::Backend;
 use super::{Group, McpServer, add_write, choice::Choice};
 use crate::action::{ControlCommand, RadiationTarget, SobSound};
 use crate::cli::OnOff;
-use crate::knob::Knob;
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -26,13 +25,6 @@ struct Sound {
 #[serde(deny_unknown_fields)]
 struct Telinit {
     state: Choice<OnOff>,
-}
-
-#[derive(Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-struct KnobSet {
-    knob: Choice<Knob>,
-    value: f64,
 }
 
 pub(super) fn register<B: Backend>(server: &mut McpServer, backend: Arc<B>) -> Result<()> {
@@ -65,24 +57,10 @@ pub(super) fn register<B: Backend>(server: &mut McpServer, backend: Arc<B>) -> R
         "system_telinit",
         "Send system on/off (telinit 4/0). Off shuts down room systems.",
         Group::System,
-        backend.clone(),
+        backend,
         |args: Telinit| {
             Ok(ControlCommand::Telinit {
                 on: args.state.0.is_on(),
-            })
-        },
-    )?;
-    add_write(
-        server,
-        "knob_set",
-        "Set a named animation knob to a finite numeric value.",
-        Group::Knob,
-        backend,
-        |args: KnobSet| {
-            ensure!(args.value.is_finite(), "knob value must be finite");
-            Ok(ControlCommand::KnobSet {
-                knob: args.knob.0,
-                value: args.value,
             })
         },
     )
