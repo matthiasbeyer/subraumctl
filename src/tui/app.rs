@@ -17,10 +17,9 @@ use tui_logger::TuiWidgetState;
 use crate::action::{
     Action, AudioRoom, ControlCommand, DmxAnimation, DmxGroup, Outlet, RadiationTarget,
     SmoothieRelay, SobSound, TOPIC_ALERT_CONDITION, TOPIC_AUDIO_ATTACH, TOPIC_AUDIO_DETACH,
-    TOPIC_AUDIO_MUTE, TOPIC_AUDIO_UNMUTE, TOPIC_AUDIO_VOLUME, TOPIC_KNOB_GET_PREFIX,
-    TOPIC_KNOB_SET_PREFIX, TOPIC_SMOOTHIE_PREFIX, TOPIC_WHITE_LIGHT_REQUEST_ALL,
-    TOPIC_WHITE_LIGHT_REQUEST_PREFIX, TOPIC_WHITE_LIGHT_STATE, TOPIC_WHITE_LIGHT_STATUS_PREFIX,
-    Transport, WHITE_LIGHT_REQUEST_STATE_PAYLOAD,
+    TOPIC_AUDIO_MUTE, TOPIC_AUDIO_UNMUTE, TOPIC_AUDIO_VOLUME, TOPIC_SMOOTHIE_PREFIX,
+    TOPIC_WHITE_LIGHT_REQUEST_ALL, TOPIC_WHITE_LIGHT_REQUEST_PREFIX, TOPIC_WHITE_LIGHT_STATE,
+    TOPIC_WHITE_LIGHT_STATUS_PREFIX, Transport, WHITE_LIGHT_REQUEST_STATE_PAYLOAD,
 };
 use crate::cli::TuiView;
 use crate::color::{Theme, ThemePreset, ThemeRole};
@@ -28,7 +27,6 @@ use crate::decode::{
     AlertCondition, AlertState, parse_alert, parse_bool, parse_white_light_request,
     parse_white_light_state,
 };
-use crate::knob::{KNOB_SPECS, Knob, format_value};
 use crate::mqtt::{MqttCommand, MqttEvent};
 use crate::smoothiesaur::{HttpCommand, HttpEvent, SmoothieStatus};
 use crate::tui::TuiOptions;
@@ -45,7 +43,6 @@ pub enum Section {
     Outlets,
     Alerts,
     System,
-    Animation,
     Smoothie,
     Audio,
     Theme,
@@ -60,14 +57,13 @@ pub enum Section {
 }
 
 impl Section {
-    pub const ALL: [Self; 16 + cfg!(feature = "strichliste") as usize] = [
+    pub const ALL: [Self; 15 + cfg!(feature = "strichliste") as usize] = [
         Self::Overview,
         Self::Lighting,
         Self::WhiteLight,
         Self::Outlets,
         Self::Alerts,
         Self::System,
-        Self::Animation,
         Self::Smoothie,
         Self::Audio,
         Self::Theme,
@@ -89,18 +85,17 @@ impl Section {
             Self::Outlets => 3,
             Self::Alerts => 4,
             Self::System => 5,
-            Self::Animation => 6,
-            Self::Smoothie => 7,
-            Self::Audio => 8,
-            Self::Theme => 9,
-            Self::Pizzamat => 10,
-            Self::Heizung => 11,
-            Self::Climate => 12,
-            Self::Power => 13,
-            Self::Music => 14,
-            Self::Soundboard => 15,
+            Self::Smoothie => 6,
+            Self::Audio => 7,
+            Self::Theme => 8,
+            Self::Pizzamat => 9,
+            Self::Heizung => 10,
+            Self::Climate => 11,
+            Self::Power => 12,
+            Self::Music => 13,
+            Self::Soundboard => 14,
             #[cfg(feature = "strichliste")]
-            Self::Strichliste => 16,
+            Self::Strichliste => 15,
         }
     }
 
@@ -116,7 +111,6 @@ impl Section {
             Self::Outlets => "Outlets",
             Self::Alerts => "Alerts",
             Self::System => "System",
-            Self::Animation => "Animation",
             Self::Smoothie => "Smoothiesaur",
             Self::Audio => "Audio",
             Self::Theme => "Theme",
@@ -147,7 +141,6 @@ impl Section {
             TuiView::Outlets => Self::Outlets,
             TuiView::Alerts => Self::Alerts,
             TuiView::System => Self::System,
-            TuiView::Animation => Self::Animation,
             TuiView::Smoothie => Self::Smoothie,
             TuiView::Audio => Self::Audio,
             TuiView::Theme => Self::Theme,
@@ -329,14 +322,6 @@ pub struct SystemState {
     pub focus: usize,
 }
 
-pub struct AnimationState {
-    pub focus: usize,
-    pub values: [Option<f64>; 29],
-    pub committed: [Option<f64>; 29],
-    pub dirty: [bool; 29],
-    pub filter: String,
-}
-
 pub struct SmoothieState {
     pub focus: usize,
     pub relay_choice: [bool; 7],
@@ -371,10 +356,6 @@ pub enum TextInputMode {
     },
     Search {
         section: Section,
-        input: Input,
-    },
-    ExactKnob {
-        knob: Knob,
         input: Input,
     },
     ExactWarm {
@@ -437,7 +418,6 @@ pub struct App {
     pub outlets: OutletsState,
     pub alerts: AlertsState,
     pub system: SystemState,
-    pub animation: AnimationState,
     pub smoothie: SmoothieState,
     pub audio: AudioState,
     pub theme_view: ThemeViewState,
@@ -527,13 +507,6 @@ impl App {
             },
             alerts: AlertsState::default(),
             system: SystemState::default(),
-            animation: AnimationState {
-                focus: 0,
-                values: [None; 29],
-                committed: [None; 29],
-                dirty: [false; 29],
-                filter: String::new(),
-            },
             smoothie: SmoothieState {
                 focus: 0,
                 relay_choice: [true; 7],
@@ -838,12 +811,7 @@ impl App {
         dragging: bool,
         double_click: bool,
     ) {
-        if dragging
-            && !matches!(
-                self.section,
-                Section::WhiteLight | Section::Animation | Section::Smoothie
-            )
-        {
+        if dragging && !matches!(self.section, Section::WhiteLight | Section::Smoothie) {
             return;
         }
         let point = Position::new(mouse.column, mouse.row);
@@ -990,49 +958,6 @@ impl App {
                     self.system.focus = index;
                     if double_click {
                         self.request_command(ControlCommand::Telinit { on: index == 0 });
-                    }
-                }
-            }
-            Section::Animation => {
-                let rows = Layout::default()
-                    .direction(Direction::Vertical)
-                    .constraints([
-                        Constraint::Length(2),
-                        Constraint::Min(5),
-                        Constraint::Length(4),
-                    ])
-                    .split(area);
-                let visible = self.visible_knobs();
-                let index = mouse.row.saturating_sub(rows[1].y.saturating_add(1)) as usize;
-                if rows[1].contains(point)
-                    || (dragging
-                        && visible.contains(&self.animation.focus)
-                        && mouse.row >= rows[1].y
-                        && mouse.row < rows[1].bottom())
-                {
-                    let index = if rows[1].contains(point) {
-                        index
-                    } else {
-                        visible
-                            .iter()
-                            .position(|knob| *knob == self.animation.focus)
-                            .unwrap_or(index)
-                    };
-                    if let Some(knob) = visible.get(index) {
-                        self.animation.focus = *knob;
-                        let left = rows[1].x.saturating_add(2 + 12 + 8 + 1);
-                        let bar_width = 20u16.min(rows[1].right().saturating_sub(left));
-                        if mouse.column >= left && mouse.column < left.saturating_add(bar_width) {
-                            let ratio = mouse.column.saturating_sub(left) as f64
-                                / bar_width.saturating_sub(1).max(1) as f64;
-                            let spec = &KNOB_SPECS[*knob];
-                            self.animation.values[*knob] =
-                                Some(spec.min + ratio.clamp(0.0, 1.0) * (spec.max - spec.min));
-                            self.animation.dirty[*knob] = true;
-                        }
-                        if double_click {
-                            self.send_knob();
-                        }
                     }
                 }
             }
@@ -1584,18 +1509,6 @@ impl App {
                     self.text_input = Some(state);
                 }
             },
-            TextInputMode::ExactKnob { knob, input } => match key.code {
-                KeyCode::Esc => {}
-                KeyCode::Enter => {
-                    if let Ok(value) = input.value().trim().parse::<f64>() {
-                        self.set_knob_value(*knob, value);
-                    }
-                }
-                _ => {
-                    input.handle_event(&Event::Key(key));
-                    self.text_input = Some(state);
-                }
-            },
             TextInputMode::ExactWarm { input } => match key.code {
                 KeyCode::Esc => {}
                 KeyCode::Enter => {
@@ -1758,7 +1671,6 @@ impl App {
             Section::Outlets => self.handle_outlets_key(key),
             Section::Alerts => self.handle_alerts_key(key),
             Section::System => self.handle_system_key(key),
-            Section::Animation => self.handle_animation_key(key),
             Section::Smoothie => self.handle_smoothie_key(key),
             Section::Audio => self.handle_audio_key(key),
             Section::Theme => self.handle_theme_key(key),
@@ -2048,98 +1960,6 @@ impl App {
         }
     }
 
-    fn handle_animation_key(&mut self, key: KeyEvent) {
-        let visible = self.visible_knobs();
-        let shift = key.modifiers.contains(KeyModifiers::SHIFT);
-        match key.code {
-            KeyCode::Up => {
-                self.animation.focus = next_in(&visible, self.animation.focus, false);
-            }
-            KeyCode::Down => {
-                self.animation.focus = next_in(&visible, self.animation.focus, true);
-            }
-            KeyCode::PageUp => {
-                self.animation.focus = move_in_list(&visible, self.animation.focus, -5);
-            }
-            KeyCode::PageDown => {
-                self.animation.focus = move_in_list(&visible, self.animation.focus, 5);
-            }
-            KeyCode::Home => {
-                let spec = &KNOB_SPECS[self.animation.focus];
-                self.animation.values[self.animation.focus] = Some(spec.min);
-                self.animation.dirty[self.animation.focus] = true;
-            }
-            KeyCode::End => {
-                let spec = &KNOB_SPECS[self.animation.focus];
-                self.animation.values[self.animation.focus] = Some(spec.max);
-                self.animation.dirty[self.animation.focus] = true;
-            }
-            KeyCode::Left => {
-                let spec = &KNOB_SPECS[self.animation.focus];
-                let step = if shift {
-                    spec.step_big()
-                } else {
-                    spec.step_small()
-                };
-                self.adjust_knob(-step);
-            }
-            KeyCode::Right => {
-                let spec = &KNOB_SPECS[self.animation.focus];
-                let step = if shift {
-                    spec.step_big()
-                } else {
-                    spec.step_small()
-                };
-                self.adjust_knob(step);
-            }
-            KeyCode::Char('H') => {
-                let step = KNOB_SPECS[self.animation.focus].step_big();
-                self.adjust_knob(-step);
-            }
-            KeyCode::Char('L') => {
-                let step = KNOB_SPECS[self.animation.focus].step_big();
-                self.adjust_knob(step);
-            }
-            KeyCode::Enter => {
-                if visible.is_empty() {
-                    self.set_status("no matching knobs", StatusKind::Info);
-                } else {
-                    self.send_knob();
-                }
-            }
-            KeyCode::Esc => {
-                let index = self.animation.focus;
-                self.animation.values[index] = self.animation.committed[index];
-                self.animation.dirty[index] = false;
-            }
-            KeyCode::Char('/') => self.start_search(),
-            KeyCode::Char(ch) if ch.is_ascii_digit() || ch == '-' || ch == '.' => {
-                self.start_exact_knob(self.animation.focus, key);
-            }
-            _ => {}
-        }
-    }
-
-    fn adjust_knob(&mut self, delta: f64) {
-        let index = self.animation.focus;
-        let spec = &KNOB_SPECS[index];
-        let current = self.animation.values[index].unwrap_or(spec.min);
-        let value = (current + delta).clamp(spec.min, spec.max);
-        self.animation.values[index] = Some(value);
-        self.animation.dirty[index] = true;
-    }
-
-    fn send_knob(&mut self) {
-        let index = self.animation.focus;
-        let spec = KNOB_SPECS[index];
-        let value = self.animation.values[index].unwrap_or(spec.min);
-        self.animation.values[index] = Some(value);
-        self.request_command(ControlCommand::KnobSet {
-            knob: spec.knob,
-            value,
-        });
-    }
-
     fn handle_smoothie_key(&mut self, key: KeyEvent) {
         match key.code {
             KeyCode::Up => {
@@ -2374,10 +2194,7 @@ impl App {
     }
 
     fn start_search(&mut self) {
-        if matches!(
-            self.section,
-            Section::Lighting | Section::WhiteLight | Section::Animation
-        ) {
+        if matches!(self.section, Section::Lighting | Section::WhiteLight) {
             self.text_input = Some(TextInputState {
                 mode: TextInputMode::Search {
                     section: self.section,
@@ -2385,17 +2202,6 @@ impl App {
                 },
             });
         }
-    }
-
-    fn start_exact_knob(&mut self, index: usize, key: KeyEvent) {
-        let mut input = Input::default();
-        input.handle_event(&Event::Key(key));
-        self.text_input = Some(TextInputState {
-            mode: TextInputMode::ExactKnob {
-                knob: KNOB_SPECS[index].knob,
-                input,
-            },
-        });
     }
 
     fn start_exact_warm(&mut self, key: KeyEvent) {
@@ -2432,10 +2238,6 @@ impl App {
                 self.white_light.filter = value.to_string();
                 self.ensure_white_light_focus();
             }
-            Section::Animation => {
-                self.animation.filter = value.to_string();
-                self.ensure_animation_focus();
-            }
             _ => {}
         }
     }
@@ -2449,10 +2251,6 @@ impl App {
             Section::WhiteLight => {
                 self.white_light.filter.clear();
                 self.ensure_white_light_focus();
-            }
-            Section::Animation => {
-                self.animation.filter.clear();
-                self.ensure_animation_focus();
             }
             _ => {}
         }
@@ -2477,30 +2275,6 @@ impl App {
         }
     }
 
-    fn ensure_animation_focus(&mut self) {
-        let visible = self.visible_knobs();
-        if visible.is_empty() {
-            self.animation.focus = 0;
-        } else if !visible.contains(&self.animation.focus) {
-            self.animation.focus = visible[0];
-        }
-    }
-
-    fn set_knob_value(&mut self, knob: Knob, value: f64) {
-        let index = knob.index();
-        let value = knob.spec().clamp(value);
-        self.animation.values[index] = Some(value);
-        self.animation.dirty[index] = true;
-        self.set_status(
-            format!(
-                "knob {} = {} (Enter to send)",
-                knob.name(),
-                format_value(value)
-            ),
-            StatusKind::Info,
-        );
-    }
-
     pub fn visible_lighting_groups(&self) -> Vec<usize> {
         let needle = self.lighting.filter.to_ascii_lowercase();
         DmxGroup::ALL
@@ -2520,18 +2294,6 @@ impl App {
                 needle.is_empty()
                     || cell.id.to_ascii_lowercase().contains(needle.as_str())
                     || cell.group.label().contains(needle.as_str())
-            })
-            .map(|(index, _)| index)
-            .collect()
-    }
-
-    pub fn visible_knobs(&self) -> Vec<usize> {
-        let needle = self.animation.filter.to_ascii_lowercase();
-        KNOB_SPECS
-            .iter()
-            .enumerate()
-            .filter(|(_, spec)| {
-                needle.is_empty() || spec.name.to_ascii_lowercase().contains(needle.as_str())
             })
             .map(|(index, _)| index)
             .collect()
@@ -2582,7 +2344,6 @@ impl App {
         match section {
             Section::Lighting => self.ensure_lighting_focus(),
             Section::WhiteLight => self.ensure_white_light_focus(),
-            Section::Animation => self.ensure_animation_focus(),
             _ => {}
         }
         self.maybe_refresh_heizung();
@@ -2607,7 +2368,6 @@ impl App {
         let filter_active = match self.section {
             Section::Lighting => !self.lighting.filter.is_empty(),
             Section::WhiteLight => !self.white_light.filter.is_empty(),
-            Section::Animation => !self.animation.filter.is_empty(),
             _ => false,
         };
         if filter_active {
@@ -2882,20 +2642,6 @@ impl App {
                         self.white_light.levels[index] = Some(levels);
                     }
                 }
-                if let Some(name) = topic.strip_prefix(TOPIC_KNOB_SET_PREFIX) {
-                    if let Some(knob) = Knob::from_name(name) {
-                        if let Ok(value) = payload.parse::<f64>() {
-                            let index = knob.index();
-                            self.animation.committed[index] = Some(value);
-                            if self.animation.values[index]
-                                .map(|current| (current - value).abs() < 1e-9)
-                                .unwrap_or(true)
-                            {
-                                self.animation.dirty[index] = false;
-                            }
-                        }
-                    }
-                }
                 self.set_status(format!("published {topic}"), StatusKind::Success);
                 tracing::debug!("published {topic}: {payload}");
             }
@@ -2948,18 +2694,6 @@ impl App {
                 if let Some(index) = white_light::index_of(&levels.id) {
                     self.white_light.levels[index] = Some((levels.warm, levels.cold));
                     self.white_light.sync_sliders();
-                }
-            }
-        }
-
-        if let Some(name) = topic.strip_prefix(TOPIC_KNOB_GET_PREFIX) {
-            if let Some(knob) = Knob::from_name(name) {
-                if let Ok(value) = payload.trim().parse::<f64>() {
-                    let index = knob.index();
-                    self.animation.committed[index] = Some(value);
-                    if !self.animation.dirty[index] {
-                        self.animation.values[index] = Some(value);
-                    }
                 }
             }
         }
@@ -3172,15 +2906,6 @@ fn next_in(list: &[usize], current: usize, forward: bool) -> usize {
             }
         }
     }
-}
-
-fn move_in_list(list: &[usize], current: usize, delta: isize) -> usize {
-    if list.is_empty() {
-        return current;
-    }
-    let position = list.iter().position(|item| *item == current).unwrap_or(0) as isize;
-    let next = (position + delta).clamp(0, list.len() as isize - 1) as usize;
-    list[next]
 }
 
 fn adjust_u8(value: u8, delta: i16) -> u8 {

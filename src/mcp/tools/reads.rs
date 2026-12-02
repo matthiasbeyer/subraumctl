@@ -1,18 +1,9 @@
 use std::sync::Arc;
 
 use eyre::Result;
-use rmcp::schemars::{self, JsonSchema};
-use serde::Deserialize;
 
 use super::super::{backend::Backend, snapshot::Snapshot};
-use super::{Access, Empty, Group, McpServer, add, choice::Choice};
-use crate::knob::Knob;
-
-#[derive(Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-struct KnobGet {
-    knob: Choice<Knob>,
-}
+use super::{Access, Empty, Group, McpServer, add};
 
 pub(super) fn register<B: Backend>(server: &mut McpServer, backend: Arc<B>) -> Result<()> {
     for (name, description, group, snapshot) in [
@@ -54,15 +45,5 @@ pub(super) fn register<B: Backend>(server: &mut McpServer, backend: Arc<B>) -> R
             },
         )?;
     }
-    add(
-        server,
-        "knob_get",
-        "Read one known animation knob; missing or invalid values are null.",
-        Group::Knob,
-        Access::Read,
-        move |args: KnobGet, context| {
-            let backend = backend.clone();
-            async move { backend.snapshot(Snapshot::Knob(args.knob.0), context).await }
-        },
-    )
+    Ok(())
 }

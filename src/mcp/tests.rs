@@ -183,20 +183,10 @@ async fn catalogue_tools_return_structured_data_and_reject_extra_arguments() {
                 .len(),
             15
         );
-        let knobs = client
-            .request("tools/call", json!({"name": "knob_list"}))
-            .await;
-        assert_eq!(
-            knobs["result"]["structuredContent"]["knobs"]
-                .as_array()
-                .unwrap()
-                .len(),
-            29
-        );
         let invalid = client
             .request(
                 "tools/call",
-                json!({"name": "knob_list", "arguments": {"topic": "#"}}),
+                json!({"name": "white_light_cells", "arguments": {"topic": "#"}}),
             )
             .await;
         assert_eq!(invalid["result"]["isError"], true);
@@ -624,13 +614,16 @@ async fn lighting_validates_before_device_io() {
 async fn control_writes_use_domain_commands_and_respect_read_only_groups() {
     tokio::time::timeout(Duration::from_secs(5), async {
         let backend = Arc::new(RecordingBackend::default());
-        let config = toml::from_str("[tools]\nknob = 'r'\nsystem = 'x'").unwrap();
+        let config = toml::from_str("[tools]\ndmx = 'r'\nsystem = 'x'").unwrap();
         let mut server = McpServer::new(config);
         tools::register(&mut server, backend.clone()).unwrap();
         let (mut client, task) = start(server);
         client.initialize().await;
         for (name, arguments) in [
-            ("knob_set", json!({"knob": "cx", "value": 42})),
+            (
+                "dmx",
+                json!({"group": "subraum.all", "animation": "rainbow"}),
+            ),
             ("system_telinit", json!({"state": "off"})),
         ] {
             let response = client
@@ -746,7 +739,7 @@ async fn opt_ins_are_disabled_by_default_and_publish_is_unfiltered_when_enabled(
 #[tokio::test]
 async fn read_only_groups_expose_bounded_reads_without_topic_or_watch_arguments() {
     tokio::time::timeout(Duration::from_secs(5), async {
-        let config = toml::from_str("[tools]\nalert = 'r'\nwhite_light = 'r'\nknob = 'r'\nsmoothiesaur = 'r'\ndmx = 'x'\nsystem = 'x'\nheizung = 'r'\npizzamat = 'x'\nmusic = 'r'").unwrap();
+        let config = toml::from_str("[tools]\nalert = 'r'\nwhite_light = 'r'\nsmoothiesaur = 'r'\ndmx = 'x'\nsystem = 'x'\nheizung = 'r'\npizzamat = 'x'\nmusic = 'r'").unwrap();
         let mut server = McpServer::new(config);
         tools::register(&mut server, Arc::new(RecordingBackend::default())).unwrap();
         let (mut client, task) = start(server);
@@ -756,8 +749,8 @@ async fn read_only_groups_expose_bounded_reads_without_topic_or_watch_arguments(
             .map(|tool| tool["name"].as_str().unwrap()).collect();
         assert_eq!(names, [
             "alert_led", "climate_history", "climate_status", "heizung_get", "heizung_rooms",
-            "heizung_status", "knob_get", "knob_list", "music_stations", "music_status",
-            "power_history", "power_status", "smoothiesaur_status", "status",
+            "heizung_status", "music_stations", "music_status", "power_history", "power_status",
+            "smoothiesaur_status", "status",
             #[cfg(feature = "strichliste")]
             "strichliste_balance",
             #[cfg(feature = "strichliste")]
@@ -765,13 +758,12 @@ async fn read_only_groups_expose_bounded_reads_without_topic_or_watch_arguments(
             "white_light_cells", "white_light_status"
         ]);
         for name in names {
-            let arguments = if name == "knob_get" { json!({"knob": "cx"}) } else { json!({}) };
-            let result = client.request("tools/call", json!({"name": name, "arguments": arguments})).await;
+            let result = client.request("tools/call", json!({"name": name, "arguments": {}})).await;
             assert!(result["result"]["structuredContent"].is_object(), "{result}");
             let invalid = client.request("tools/call", json!({"name": name, "arguments": {"topic": "#", "watch": true}})).await;
             assert_eq!(invalid["result"]["isError"], true);
         }
-        for name in ["subscribe", "monitor", "knob_watch", "smoothiesaur_laser", "white_light_apply", "alert_sob", "knob_set", "heizung_set"] {
+        for name in ["subscribe", "monitor", "smoothiesaur_laser", "white_light_apply", "alert_sob", "heizung_set"] {
             let result = client.request("tools/call", json!({"name": name})).await;
             assert_eq!(result["error"]["code"], -32601);
         }
@@ -859,12 +851,13 @@ async fn foundation_negotiates_lists_no_tools_and_rejects_calls() {
 #[tokio::test]
 async fn listing_and_calls_enforce_the_same_permissions() {
     tokio::time::timeout(Duration::from_secs(5), async {
-        let config: Config = toml::from_str("[tools]\nknob = 'r'\ndmx = 'r'\nalert = 'x'").unwrap();
+        let config: Config =
+            toml::from_str("[tools]\nmusic = 'r'\ndmx = 'r'\nalert = 'x'").unwrap();
         let mut server = McpServer::new(config);
         let calls = Arc::new(AtomicUsize::new(0));
         for (name, group, access) in [
-            ("knob_get", Group::Knob, Access::Read),
-            ("knob_set", Group::Knob, Access::Write),
+            ("music_status", Group::Music, Access::Read),
+            ("music_play", Group::Music, Access::Write),
             ("white_light_status", Group::WhiteLight, Access::Read),
             ("white_light_apply", Group::WhiteLight, Access::Write),
             ("dmx", Group::Dmx, Access::Write),
@@ -897,10 +890,10 @@ async fn listing_and_calls_enforce_the_same_permissions() {
             .collect();
         assert_eq!(
             names,
-            ["knob_get", "white_light_apply", "white_light_status"]
+            ["music_status", "white_light_apply", "white_light_status"]
         );
         for name in [
-            "knob_set",
+            "music_play",
             "dmx",
             "outlet",
             "publish",

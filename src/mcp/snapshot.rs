@@ -5,11 +5,8 @@ use std::time::Instant;
 
 use serde_json::{Value, json};
 
-use crate::action::{
-    SmoothieRelay, TOPIC_ALERT_CONDITION, TOPIC_KNOB_GET_PREFIX, TOPIC_WHITE_LIGHT_STATUS_PREFIX,
-};
+use crate::action::{SmoothieRelay, TOPIC_ALERT_CONDITION, TOPIC_WHITE_LIGHT_STATUS_PREFIX};
 use crate::decode::parse_alert;
-use crate::knob::Knob;
 use crate::smoothiesaur::{
     FLOW_TOPIC, LASER_TOPIC, RELAY_TOPIC_PREFIX, SAFETY_TOPIC, SmoothieStatus, TEMP_TOPICS,
 };
@@ -19,7 +16,6 @@ use crate::white_light;
 pub(super) enum Snapshot {
     Alert,
     WhiteLight,
-    Knob(Knob),
     Smoothiesaur,
     Status,
 }
@@ -31,7 +27,6 @@ impl Snapshot {
             Self::WhiteLight => white_light::ids()
                 .map(|id| format!("{TOPIC_WHITE_LIGHT_STATUS_PREFIX}{id}"))
                 .collect(),
-            Self::Knob(knob) => vec![format!("{TOPIC_KNOB_GET_PREFIX}{}", knob.name())],
             Self::Smoothiesaur => SmoothieRelay::ALL
                 .into_iter()
                 .map(|relay| format!("{RELAY_TOPIC_PREFIX}{}", relay.topic_name()))
@@ -51,9 +46,6 @@ impl Snapshot {
         match self {
             Self::Alert => json!({"alert": alert()}),
             Self::Status => json!({"connected": true, "alert": alert()}),
-            Self::Knob(knob) => json!({"knob": knob.name(), "value": messages
-                .get(&format!("{TOPIC_KNOB_GET_PREFIX}{}", knob.name()))
-                .and_then(|value| value.trim().parse::<f64>().ok()).filter(|value| value.is_finite())}),
             Self::WhiteLight => json!({"cells": white_light::CELLS.iter().map(|cell| {
                 let on = messages.get(&format!("{TOPIC_WHITE_LIGHT_STATUS_PREFIX}{}", cell.id))
                     .and_then(|value| boolean(value));
@@ -110,17 +102,15 @@ mod tests {
     #[test]
     fn snapshots_cannot_request_wildcards_or_forward_unreviewed_data() {
         let secret = "private-user-data";
-        let mut messages = HashMap::from([
+        let messages = HashMap::from([
             ("smoothie/private".into(), secret.into()),
             ("light/esp/status/private-device".into(), secret.into()),
             (TOPIC_ALERT_CONDITION.into(), format!("green {secret}")),
-            (format!("{TOPIC_KNOB_GET_PREFIX}cx"), "NaN".into()),
             (TEMP_TOPICS[0].0.into(), "inf".into()),
         ]);
         for snapshot in [
             Snapshot::Alert,
             Snapshot::WhiteLight,
-            Snapshot::Knob(Knob::Cx),
             Snapshot::Smoothiesaur,
             Snapshot::Status,
         ] {
@@ -136,9 +126,6 @@ mod tests {
             assert!(!value.contains("NaN"));
             assert!(!value.contains("inf"));
         }
-        assert!(Snapshot::Knob(Knob::Cx).decode(&messages)["value"].is_null());
-        messages.insert(format!("{TOPIC_KNOB_GET_PREFIX}cx"), "42".into());
-        assert_eq!(Snapshot::Knob(Knob::Cx).decode(&messages)["value"], 42.0);
         assert_eq!(
             Snapshot::Status.decode(&messages)["alert"]["condition"],
             "Code: Green"

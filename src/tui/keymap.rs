@@ -263,37 +263,6 @@ const CONTENT_SYSTEM: &[KeyBinding] = &[
     },
 ];
 
-const CONTENT_ANIMATION: &[KeyBinding] = &[
-    KeyBinding {
-        keys: "↑ ↓",
-        action: "knob",
-    },
-    KeyBinding {
-        keys: "← →",
-        action: "adjust",
-    },
-    KeyBinding {
-        keys: "H L",
-        action: "big step",
-    },
-    KeyBinding {
-        keys: "Enter",
-        action: "send",
-    },
-    KeyBinding {
-        keys: "Esc",
-        action: "revert",
-    },
-    KeyBinding {
-        keys: "/",
-        action: "filter",
-    },
-    KeyBinding {
-        keys: "digits",
-        action: "exact",
-    },
-];
-
 const CONTENT_SMOOTHIE: &[KeyBinding] = &[
     KeyBinding {
         keys: "↑ ↓",
@@ -476,7 +445,6 @@ pub fn section_bindings(section: Section) -> &'static [KeyBinding] {
         Section::Outlets => CONTENT_OUTLETS,
         Section::Alerts => CONTENT_ALERTS,
         Section::System => CONTENT_SYSTEM,
-        Section::Animation => CONTENT_ANIMATION,
         Section::Smoothie => CONTENT_SMOOTHIE,
         Section::Audio => CONTENT_AUDIO,
         Section::Theme => CONTENT_THEME,

@@ -540,9 +540,6 @@ fn draw_text_input(frame: &mut Frame, area: Rect, app: &App) {
         TextInputMode::Heizung { field, input } => (field.title().to_string(), input),
         TextInputMode::Pizza { .. } => return,
         TextInputMode::Search { .. } => return,
-        TextInputMode::ExactKnob { knob, input } => {
-            (format!("Set knob {} value", knob.name()), input)
-        }
         TextInputMode::ExactWarm { input } => ("Warm white value (0..255)".to_string(), input),
         TextInputMode::ExactCold { input } => ("Cold white value (0..255)".to_string(), input),
         TextInputMode::ExactLaser { input } => ("Laser power (0..255)".to_string(), input),

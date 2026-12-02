@@ -17,7 +17,6 @@ pub mod decode;
 pub mod heizung;
 pub mod history;
 pub mod influx;
-pub mod knob;
 pub mod logging;
 #[cfg(feature = "mcp")]
 pub mod mcp;

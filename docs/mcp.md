@@ -81,7 +81,6 @@ Smoothiesaur `r`). These startup warnings also appear with `--quiet`/`RUST_LOG=o
 | `outlet` | — | `outlet` | `x` |
 | `alert` | `alert_led` | `alert_radiation`, `alert_sob` | `w` |
 | `system` | — | `system_telinit` | `w` |
-| `knob` | `knob_list`, `knob_get` | `knob_set` | `w` |
 | `heizung` | `heizung_rooms`, `heizung_get`, `heizung_status` | `heizung_set` | `w` |
 | `climate` | `climate_status`, `climate_history` | — | `r` |
 | `power` | `power_status`, `power_history` | — | `r` |
@@ -94,8 +93,7 @@ Smoothiesaur `r`). These startup warnings also appear with `--quiet`/`RUST_LOG=o
 
 Examples of tool arguments: `dmx` accepts
 `{"group":"subraum.all","animation":"rainbow"}`; `white_light_apply` accepts
-`{"warm":128,"cold":200,"all":true}` or a `cells` array instead of `all`;
-`knob_get` accepts `{"knob":"cx"}`; `knob_set` additionally takes `"value":42`.
+`{"warm":128,"cold":200,"all":true}` or a `cells` array instead of `all`.
 Switches use `"state":"on"`/`"off"`. The advertised schemas list enum choices.
 
 Heating reads accept `{"rooms":["hack","make"]}` (all rooms when omitted).

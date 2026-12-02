@@ -10,10 +10,9 @@ use ratatui::style::Color;
 
 use crate::action::{
     Action, TOPIC_ALERT_CONDITION, TOPIC_AUDIO_ATTACH, TOPIC_AUDIO_DETACH, TOPIC_AUDIO_MUTE,
-    TOPIC_AUDIO_UNMUTE, TOPIC_AUDIO_VOLUME, TOPIC_DMX, TOPIC_KNOB_GET_PREFIX,
-    TOPIC_KNOB_SET_PREFIX, TOPIC_OUTLET, TOPIC_RADIATION_HACK, TOPIC_RADIATION_MAKE,
-    TOPIC_SMOOTHIE_PREFIX, TOPIC_SOB, TOPIC_TELINIT, TOPIC_WHITE_LIGHT_REQUEST_PREFIX,
-    TOPIC_WHITE_LIGHT_STATE, TOPIC_WHITE_LIGHT_STATUS_PREFIX,
+    TOPIC_AUDIO_UNMUTE, TOPIC_AUDIO_VOLUME, TOPIC_DMX, TOPIC_OUTLET, TOPIC_RADIATION_HACK,
+    TOPIC_RADIATION_MAKE, TOPIC_SMOOTHIE_PREFIX, TOPIC_SOB, TOPIC_TELINIT,
+    TOPIC_WHITE_LIGHT_REQUEST_PREFIX, TOPIC_WHITE_LIGHT_STATE, TOPIC_WHITE_LIGHT_STATUS_PREFIX,
 };
 use crate::color::Theme;
 use crate::tui::app::Section;
@@ -227,8 +226,6 @@ pub fn sections_for_topic(topic: &str) -> u32 {
         || topic == TOPIC_AUDIO_VOLUME
     {
         mask |= Section::Audio.bit();
-    } else if topic.starts_with(TOPIC_KNOB_GET_PREFIX) || topic.starts_with(TOPIC_KNOB_SET_PREFIX) {
-        mask |= Section::Animation.bit();
     } else if topic.starts_with(TOPIC_SMOOTHIE_PREFIX) {
         mask |= Section::Smoothie.bit();
     }
@@ -262,10 +259,6 @@ mod tests {
         assert_ne!(sections_for_topic(TOPIC_DMX) & Section::Lighting.bit(), 0);
         assert_ne!(
             sections_for_topic("light/esp/status/LM3_A020A63498E7") & Section::WhiteLight.bit(),
-            0
-        );
-        assert_ne!(
-            sections_for_topic("knob/get/cx") & Section::Animation.bit(),
             0
         );
         assert_ne!(
