@@ -344,7 +344,7 @@ impl App {
                         listing.logged_in().count(),
                         listing.etas().count()
                     ),
-                    None => "EDI sent no list data; showing its text".into(),
+                    None => "EDI sent no readable list; showing its text".into(),
                 };
                 self.presence.listing = Some(listing);
                 self.presence.scroll = 0;
@@ -734,8 +734,10 @@ mod tests {
         let time = chrono::DateTime::from_timestamp(1_798_646_400, 0);
         let entry = |user: &str, here: bool| subraumctl_presence::Entry {
             user: user.into(),
+            logged_in: here,
             since: time.filter(|_| here),
             eta: time.filter(|_| !here),
+            eta_text: None,
         };
         answer(
             &mut app,

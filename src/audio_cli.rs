@@ -1,5 +1,6 @@
-//! The pactl side of `subraumctl audio`: reading the room sound servers and
-//! tunnels from this computer. Mute, attach and volume go over MQTT instead.
+//! The pactl side of `subraumctl audio`: reading the room sound servers,
+//! tunnels from this computer and the soundboard volume. Mute, attach and the
+//! music volume go over MQTT instead.
 
 use eyre::{Result, WrapErr};
 use serde_json::{Value, json};
@@ -24,6 +25,11 @@ pub async fn run(global: &GlobalArgs, command: AudioCommand) -> Result<()> {
         AudioCommand::Connect { target } => connect(global, &options, target).await,
         AudioCommand::Disconnect { target, .. } => disconnect(global, &options, target).await,
         AudioCommand::Connections => connections(global, &options).await,
+        AudioCommand::SoundboardVolume {
+            room,
+            percent,
+            raise_maximum,
+        } => soundboard_volume(global, &options, room, percent, raise_maximum).await,
         _ => unreachable!("the other audio commands are MQTT publishes"),
     }
 }
@@ -105,6 +111,41 @@ async fn status(global: &GlobalArgs, options: &Options, places: &[Place]) -> Res
                 ),
             }
         }
+    }
+    Ok(())
+}
+
+async fn soundboard_volume(
+    global: &GlobalArgs,
+    options: &Options,
+    room: audio::AudioRoom,
+    percent: u8,
+    raise_maximum: bool,
+) -> Result<()> {
+    eyre::ensure!(
+        percent <= 100 || raise_maximum,
+        "volume above 100 percent needs --raise-maximum"
+    );
+    let invocation = audio::soundboard_volume_invocation(options, room, percent, raise_maximum)?;
+    if global.dry_run {
+        return dry_run(global, options, &[invocation]);
+    }
+    audio::set_soundboard_volume(options, room, percent, raise_maximum).await?;
+    let place = Place::Room(room);
+    let sink = Stream::Soundboard.sink(place);
+    if global.json {
+        println!(
+            "{}",
+            serde_json::to_string(&json!({
+                "status": "set",
+                "room": room.as_str(),
+                "host": options.hosts.get(place),
+                "sink": sink,
+                "volume": percent,
+            }))?
+        );
+    } else if !global.quiet {
+        println!("set {sink} to {percent}%");
     }
     Ok(())
 }
@@ -191,16 +232,31 @@ async fn connect(global: &GlobalArgs, options: &Options, target: Target) -> Resu
         Connected::Existing(_) => "already connected",
     };
     let tunnel = connected.tunnel();
+    // The module is loaded at once; the output follows when the sound server
+    // has reached the room.
+    let ready = audio::wait_for_output(options, &tunnel.sink_name, audio::OUTPUT_WAIT).await;
     if global.json {
         let mut value = tunnel_json(tunnel);
         value["status"] = json!(status.replace(' ', "_"));
         value["description"] = json!(target.description());
+        value["output_ready"] = json!(ready);
         println!("{}", serde_json::to_string(&value)?);
     } else if !global.quiet {
         println!("{status}: {}", tunnel_text(tunnel));
+        if !ready {
+            println!(
+                "warning: the output {} has not appeared after {} s: the sound server of this computer may not reach the room. Check `pactl list short sinks`.",
+                tunnel.sink_name,
+                audio::OUTPUT_WAIT.as_secs()
+            );
+        }
         println!(
-            "The default output is unchanged: choose the output {} for each application that should play there.",
-            tunnel.sink_name
+            "The default output is unchanged: choose the output {} (shown as {}) for each application that should play there.",
+            tunnel.sink_name,
+            target.description()
+        );
+        println!(
+            "A volume control may hide it: in KDE Plasma switch on \"Show virtual devices\" in the applet's menu."
         );
         println!(
             "Everything played to it is audible in the room. Remove it with: subraumctl audio disconnect {target}"

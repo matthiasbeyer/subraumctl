@@ -167,7 +167,8 @@ where
 }
 
 pub fn spawn_worker(
-    options: Options,
+    mut options: Options,
+    user: tokio::sync::watch::Receiver<String>,
     dry_run: bool,
     mut rx: UnboundedReceiver<Request>,
     tx: UnboundedSender<Event>,
@@ -176,6 +177,8 @@ pub fn spawn_worker(
         // One connection for the session, opened by the first request.
         let client = transport::client(&options);
         while let Some(request) = rx.recv().await {
+            // The Settings tab may have changed the name since the last one.
+            options.user.clone_from(&user.borrow());
             let result = execute_request(&request, dry_run, |request| {
                 let (client, options) = (&client, &options);
                 async move { transport::execute_with(client, options, &request, dry_run).await }

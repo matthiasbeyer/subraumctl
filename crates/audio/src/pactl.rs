@@ -22,6 +22,8 @@ pub enum Error {
     Unexpected(String),
     #[error("no audio host is configured for {0}")]
     NoHost(crate::Place),
+    #[error("volume {percent} percent is above the maximum of {maximum}")]
+    TooLoud { percent: u8, maximum: u8 },
 }
 
 impl Error {

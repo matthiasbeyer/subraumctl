@@ -19,6 +19,7 @@ mod power;
 mod presence;
 #[cfg(test)]
 mod render_tests;
+mod restart;
 mod safe_mode;
 #[cfg(feature = "config")]
 mod settings;
@@ -149,12 +150,6 @@ pub async fn run(options: TuiOptions) -> Result<()> {
     );
     let (heizung_tx, heizung_rx) = mpsc::unbounded_channel();
     let (heizung_event_tx, heizung_event_rx) = mpsc::unbounded_channel();
-    heizung::spawn_worker(
-        options.heizung.clone(),
-        options.dry_run,
-        heizung_rx,
-        heizung_event_tx,
-    );
     let (music_tx, music_rx) = mpsc::unbounded_channel();
     let (music_event_tx, music_event_rx) = mpsc::unbounded_channel();
     music::spawn_worker(
@@ -190,12 +185,22 @@ pub async fn run(options: TuiOptions) -> Result<()> {
     let mut app = app::App::new(
         options, mqtt_tx, http_tx, pizza_tx, heizung_tx, climate_tx, power_tx,
     );
+    // After the app exists: these two send the user's name with each request
+    // and follow it when the Settings tab changes it.
+    heizung::spawn_worker(
+        app.options.heizung.clone(),
+        app.user_name.subscribe(),
+        app.options.dry_run,
+        heizung_rx,
+        heizung_event_tx,
+    );
     app.graphs.tx = Some(graph_tx);
     app.music_tx = Some(music_tx);
     let (soundboard_tx, soundboard_rx) = mpsc::unbounded_channel();
     let (soundboard_event_tx, soundboard_event_rx) = mpsc::unbounded_channel();
     soundboard::spawn_worker(
         app.options.soundboard.clone(),
+        app.user_name.subscribe(),
         app.options.dry_run,
         soundboard_rx,
         soundboard_event_tx,
@@ -324,8 +329,7 @@ pub async fn run(options: TuiOptions) -> Result<()> {
     )
     .await;
 
-    #[cfg(feature = "self-update")]
-    if app.update.restart {
+    if let Some(restart) = app.restart {
         // The `pactl subscribe` children would outlive the replaced process
         // image; stop them and give the worker a moment to do it.
         #[cfg(feature = "audio-pulse")]
@@ -334,7 +338,14 @@ pub async fn run(options: TuiOptions) -> Result<()> {
         {
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
-        return Err(update::restart(&app.options.update));
+        let executable = match restart {
+            restart::Restart::Same => std::env::current_exe().map_err(|error| error.to_string()),
+            #[cfg(feature = "self-update")]
+            restart::Restart::Updated => {
+                (app.options.update.executable.clone()).map_err(|refusal| refusal.to_string())
+            }
+        };
+        return Err(restart::exec(executable));
     }
 
     Ok(())

@@ -49,6 +49,16 @@ pub enum PendingCommand {
         target: subraumctl_audio::Target,
         command: String,
     },
+    /// Set a room's soundboard volume through pactl on the room's host,
+    /// together with the chosen music volume in `actions`, if there is one.
+    #[cfg(feature = "audio-pulse")]
+    AudioSoundboardVolume {
+        room: subraumctl_audio::AudioRoom,
+        percent: u8,
+        raise_maximum: bool,
+        command: String,
+        actions: Vec<Action>,
+    },
     /// Remove the tunnels an earlier run left in the local sound server.
     #[cfg(feature = "audio-pulse")]
     AudioTunnelCleanup {
@@ -118,6 +128,23 @@ impl PendingCommand {
                     "The default output stays; choose the new sink per application".into(),
                     "WARNING: everything played to it is audible in the room".into(),
                 ];
+            }
+            #[cfg(feature = "audio-pulse")]
+            Self::AudioSoundboardVolume {
+                room,
+                percent,
+                command,
+                actions,
+                ..
+            } => {
+                let mut lines = vec![format!(
+                    "audio soundboard volume {} {percent}%",
+                    room.as_str()
+                )];
+                lines.extend(actions.iter().map(Action::describe));
+                lines.push(format!("pactl {command}"));
+                lines.push("Set on the room's sound server, not through EDI".into());
+                return lines;
             }
             #[cfg(feature = "audio-pulse")]
             Self::AudioTunnelCleanup { sinks } => {

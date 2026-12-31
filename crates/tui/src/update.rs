@@ -3,7 +3,6 @@
 //! GitHub is only contacted when the user asks for a check on the System tab,
 //! or once at start with `--update-check`, at most once a day.
 
-use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -73,8 +72,6 @@ pub struct State {
     pub error: Option<String>,
     /// The version an update installed; it runs after a restart.
     pub installed: Option<String>,
-    /// Leave the TUI and start the installed version.
-    pub restart: bool,
 }
 
 impl State {
@@ -90,7 +87,6 @@ impl State {
             busy: None,
             error: None,
             installed: None,
-            restart: false,
         }
     }
 }
@@ -203,21 +199,6 @@ pub fn spawn_worker(
             }
         }
     });
-}
-
-/// Replace this process with the installed version, started with the
-/// arguments this one was started with. Only returns when that fails. The
-/// terminal must be restored before.
-pub fn restart(options: &Options) -> eyre::Report {
-    match &options.executable {
-        Ok(executable) => {
-            let error = std::process::Command::new(executable)
-                .args(std::env::args_os().skip(1))
-                .exec();
-            eyre::eyre!("could not restart {}: {error}", executable.display())
-        }
-        Err(refusal) => eyre::eyre!("could not restart: {refusal}"),
-    }
 }
 
 impl App {
@@ -425,7 +406,7 @@ impl App {
     /// The answer to "restart now?" after an update.
     pub(super) fn resolve_update_restart(&mut self, version: &str, confirmed: bool) {
         if confirmed {
-            self.update.restart = true;
+            self.restart = Some(super::restart::Restart::Updated);
             self.should_quit = true;
         } else {
             self.set_status(
@@ -651,7 +632,7 @@ mod tests {
         });
         assert!(screen(&mut app, 100, 30).contains("Restart"));
         press(&mut app, KeyCode::Char('n'));
-        assert!(!app.should_quit && !app.update.restart);
+        assert!(!app.should_quit && app.restart.is_none());
         assert!(screen(&mut app, 100, 30).contains("runs after a restart"));
 
         app.popup = Some(Popup::UpdateRestart {
@@ -659,7 +640,7 @@ mod tests {
             selected: ConfirmChoice::Cancel,
         });
         press(&mut app, KeyCode::Char('y'));
-        assert!(app.should_quit && app.update.restart);
+        assert!(app.should_quit && app.restart == Some(crate::restart::Restart::Updated));
     }
 
     #[test]

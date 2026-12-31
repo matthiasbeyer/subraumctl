@@ -97,6 +97,7 @@ pub async fn run(cli: Cli) -> Result<()> {
             let command = match args.command {
                 #[cfg(feature = "audio-pulse")]
                 command @ (AudioCommand::Status { .. }
+                | AudioCommand::SoundboardVolume { .. }
                 | AudioCommand::Connect { .. }
                 | AudioCommand::Disconnect { .. }
                 | AudioCommand::Connections) => {

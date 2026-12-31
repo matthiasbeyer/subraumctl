@@ -352,7 +352,13 @@ async fn dry_run_worker_previews_without_connecting_or_faking_status() {
     app.options.dry_run = true;
     let (tx, rx) = mpsc::unbounded_channel();
     let (event_tx, mut events) = mpsc::unbounded_channel();
-    spawn_worker(app.options.heizung.clone(), true, rx, event_tx);
+    spawn_worker(
+        app.options.heizung.clone(),
+        app.user_name.subscribe(),
+        true,
+        rx,
+        event_tx,
+    );
     for request in [
         Request::get(vec![]).unwrap(),
         Request::set(vec![Room::Hack], 21.0, 180).unwrap(),

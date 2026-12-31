@@ -46,14 +46,14 @@ impl Place {
         }
     }
 
-    /// The host that serves this place at the time of writing. The host for
-    /// elab is not known.
+    /// The host that serves this place at the time of writing. That knusper
+    /// names its sinks like the other room hosts is assumed, not verified.
     fn default_host(self) -> Option<&'static str> {
         match self {
             Self::Room(AudioRoom::Hack) => Some("gretel"),
             Self::Room(AudioRoom::Make) => Some("hensel"),
             Self::Room(AudioRoom::Cook) => Some("hexe"),
-            Self::Room(AudioRoom::Elab) => None,
+            Self::Room(AudioRoom::Elab) => Some("knusper"),
             Self::Master => Some(DEFAULT_MASTER_HOST),
         }
     }
@@ -230,7 +230,7 @@ mod tests {
     fn overrides_replace_and_remove_default_hosts() {
         let hosts = Hosts::default();
         assert_eq!(hosts.get(Place::Room(AudioRoom::Hack)), Some("gretel"));
-        assert_eq!(hosts.get(Place::Room(AudioRoom::Elab)), None);
+        assert_eq!(hosts.get(Place::Room(AudioRoom::Elab)), Some("knusper"));
         assert_eq!(hosts.get(Place::Master), Some("audiomaster"));
 
         let overrides: Vec<HostOverride> = ["elab=knusper:4713", "make=", "master=10.0.0.1"]

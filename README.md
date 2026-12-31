@@ -146,7 +146,7 @@ the commands; everything else lives under `crates/`:
 | MQTT | `mqtt` (client, control actions, decoding), `smoothiesaur` |
 | HTTP | `http` (error reporting), `influx`, `climate`, `power`, `history`, `strichliste` |
 | MPD | `music` |
-| pactl | `audio` (room sound server state, tunnels; `audio-pulse` feature) |
+| pactl | `audio` (room sound server state, soundboard volume, tunnels; `audio-pulse` feature) |
 | Front ends | `cli` (command line definition), `tui`, `mcp` |
 | Optional | `update` (self-update from GitHub releases, feature `self-update`) |
 

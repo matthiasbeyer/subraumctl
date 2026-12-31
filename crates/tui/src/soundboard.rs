@@ -49,7 +49,8 @@ pub struct Event {
 }
 
 pub fn spawn_worker(
-    options: Options,
+    mut options: Options,
+    user: tokio::sync::watch::Receiver<String>,
     dry_run: bool,
     mut rx: UnboundedReceiver<Request>,
     tx: UnboundedSender<Event>,
@@ -58,6 +59,8 @@ pub fn spawn_worker(
         // One connection for the session, opened by the first request.
         let client = transport::client(&options);
         while let Some(request) = rx.recv().await {
+            // The Settings tab may have changed the name since the last one.
+            options.user.clone_from(&user.borrow());
             let result = transport::execute_with(&client, &options, &request, dry_run)
                 .await
                 .map_err(|error| error.to_string());
@@ -462,7 +465,8 @@ mod tests {
             user: "subraumctl".into(),
             timeout: std::time::Duration::ZERO,
         };
-        spawn_worker(options.clone(), true, rx, events);
+        let user = tokio::sync::watch::channel(options.user.clone()).1;
+        spawn_worker(options.clone(), user.clone(), true, rx, events);
         for request in [
             Request::search("query").unwrap(),
             Request::play("sample").unwrap(),
@@ -478,7 +482,7 @@ mod tests {
         assert!(replies.recv().await.is_none());
         let (tx, rx) = mpsc::unbounded_channel();
         let (events, mut replies) = mpsc::unbounded_channel();
-        spawn_worker(options, false, rx, events);
+        spawn_worker(options, user, false, rx, events);
         tx.send(Request::play("sample").unwrap()).unwrap();
         let event = replies.recv().await.unwrap();
         assert!(event.result.is_err());

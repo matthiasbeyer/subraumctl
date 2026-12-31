@@ -91,6 +91,11 @@ loses power.
 Both options need a configured name. Without one the status line says so once
 and nothing is sent. With `--no-connect`, auto-login is skipped.
 
+Changing `user` on the [Settings tab](config.md#options-that-apply-at-once)
+changes the name of the running TUI, unless this run has logged you in and not
+out again: the automatic logout must go to the name that was logged in. Log
+out first, or apply the new name by a restart.
+
 With [network detection](network.md) on, auto-login waits for the first
 answer of the check and is skipped unless it says `present`: this computer
 uses the subraum's router or is on the subraum's WiFi. Reaching the services
@@ -135,11 +140,24 @@ in. An ETA that EDI did not take is an error (exit status 1).
 `list` prints who is logged in and the ETAs, in local time. With `--json`:
 
 ```json
-{"users":[{"user":"alice","logged_in_since":"2026-12-30T17:05:00+00:00","eta":null}],"message":"Logged in: alice"}
+{"users":[{"user":"alice","logged_in":true,"logged_in_since":null,"eta":null,"eta_text":null},
+          {"user":"bob","logged_in":false,"logged_in_since":null,"eta":null,"eta_text":"18:30"}],
+ "message":"alice: logged in\nbob: 18:30"}
 ```
 
-Times are RFC 3339 in UTC. `users` is `null` when EDI's reply had no usable
-list data; `message` is EDI's own text and is then all there is.
+| Field | Meaning |
+|---|---|
+| `logged_in` | whether the user is logged in |
+| `logged_in_since` | the login time; `null` when the user is not logged in or EDI did not say since when |
+| `eta` | the ETA as a time; `null` without an ETA or when EDI gave it as text only |
+| `eta_text` | the ETA as EDI wrote it, when it gave no time: `18:30`, `tomorrow 09:00`, `Mon, 2026-01-05 18:00` in the subraum's local time, or the quoted text the user set |
+
+Times are RFC 3339 in UTC. The EDI service running in the subraum answers
+with text only, so there `logged_in_since` and `eta` are always `null`: use
+`logged_in` and `eta_text`. A user has an ETA when `eta` or `eta_text` is set.
+Logged-in users come first. `users` is `null` when the reply had no list data
+and its text could not be read as a list; `message` is EDI's own text and is
+then all there is.
 
 `--dry-run` shows the command in the [shared dry-run format](cli.md#dry-runs)
 without connecting. The options `--presence-amqp-url` and `--presence-timeout`
@@ -196,8 +214,18 @@ Any other text is reported as it is, with the outcome `unknown`.
 The `ul` reply can also carry `data`, an object from user name to
 `{"ts": <login time or null>, "eta": <time or null>}`; users who logged out
 are `null`. Times are read as ISO 8601 with a zone (`2026-12-30T17:05:00Z`)
-or as Unix milliseconds. When `data` is missing or has any other shape, only
-the text is shown: nothing is guessed from half a list.
+or as Unix milliseconds.
+
+When `data` is missing or has any other shape, the list is read from the
+text. The service that sends no `data` writes one line per user,
+`<user>: <flags>`, where the flags are `logged in`, an ETA, or both joined by
+`, `. An ETA is a time (`18:30`, `tomorrow 09:00`, `yesterday 23:10`,
+`Mon, 2026-01-05 18:00`, the last also with ` (in the past)`) or
+`ETA "<text>"` for a text the user set; `No ETAs or logins :(` is the empty
+list. The times are in the service's local time and are passed on as text,
+not converted. If any line does not fit, or fits in two ways (a name or a
+quoted text may contain `: `), only the text is shown: nothing is guessed from
+half a list.
 
 After a timeout that follows the publish, the command may already have been
 executed, so nothing is repeated automatically. Check with `presence list`.

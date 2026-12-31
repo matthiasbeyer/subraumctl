@@ -55,6 +55,35 @@ fn audio_commands_publish_the_tui_payloads() {
     );
 }
 
+/// The one audio command that is a pactl call on a room host.
+#[cfg(feature = "audio-pulse")]
+#[test]
+fn the_soundboard_volume_previews_its_pactl_call() {
+    let value = preview(&["audio", "soundboard-volume", "hack", "60"]);
+    assert_eq!(value["transport"], "local");
+    assert_eq!(value["target"], "pactl");
+    assert_eq!(
+        value["payload"],
+        "-s tcp:gretel set-sink-volume notify.hack 60%"
+    );
+    let raised = ["audio", "soundboard-volume", "cook", "150"];
+    assert_eq!(dry_run(&raised).status.code(), Some(1));
+    let value = preview(&[&raised[..], &["--raise-maximum"]].concat());
+    assert_eq!(
+        value["payload"],
+        "-s tcp:hexe set-sink-volume notify.cook 150%"
+    );
+    let no_host = [
+        "audio",
+        "--audio-host",
+        "make=",
+        "soundboard-volume",
+        "make",
+        "60",
+    ];
+    assert_eq!(dry_run(&no_host).status.code(), Some(1));
+}
+
 #[test]
 fn pizzamat_commands_preview_the_edi_command_and_need_an_identity_for_writes() {
     for (args, command, wire) in [

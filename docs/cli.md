@@ -222,6 +222,7 @@ subraumctl audio status [ROOM]     # volume, mute, attached; --json
 subraumctl audio connect hack      # add an output that plays in the room
 subraumctl audio connections
 subraumctl audio disconnect hack   # or --all
+subraumctl audio soundboard-volume hack 60   # notify.hack, through pactl, not EDI
 ```
 
 Without that feature there is no audio status to read.

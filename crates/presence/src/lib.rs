@@ -7,7 +7,9 @@
 //!
 //! EDI answers every command with a line of text. The typed outcomes here are
 //! read from the known texts; any other text is kept and reported as
-//! `Unknown` instead of being guessed at. No request is retried.
+//! `Unknown` instead of being guessed at. The user list is read from the
+//! reply's `data` or, for the service that sends none, from its text. No
+//! request is retried.
 
 use std::time::Duration;
 
@@ -315,16 +317,30 @@ impl Response {
 pub struct Entry {
     /// As EDI stores it; not trimmed, not case-folded.
     pub user: String,
-    /// Logged in since then.
+    pub logged_in: bool,
+    /// Logged in since then. `None` also when the user is logged in but the
+    /// reply was text only, which does not say since when.
     pub since: Option<DateTime<Utc>>,
+    /// The ETA as a point in time, when the reply carried one.
     pub eta: Option<DateTime<Utc>>,
+    /// The ETA as the service wrote it in a text-only reply: a time in the
+    /// service's own time zone (`18:30`, `tomorrow 09:00`) or the quoted text
+    /// the user set. It is not converted: the zone and the day are not known.
+    pub eta_text: Option<String>,
+}
+
+impl Entry {
+    pub fn has_eta(&self) -> bool {
+        self.eta.is_some() || self.eta_text.is_some()
+    }
 }
 
 /// The answer to `ul`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Listing {
-    /// Logged-in users by name, then ETAs by time. `None` when the reply had
-    /// no usable `data`: then only [`Self::message`] says who is there.
+    /// Logged-in users first, then the ETAs. `None` when the reply had no
+    /// usable `data` and its text is not a known list either: then only
+    /// [`Self::message`] says who is there.
     pub entries: Option<Vec<Entry>>,
     /// EDI's own rendering of the list.
     pub message: String,
@@ -335,17 +351,19 @@ impl Listing {
         self.entries
             .iter()
             .flatten()
-            .filter(|entry| entry.since.is_some())
+            .filter(|entry| entry.logged_in)
     }
 
     pub fn etas(&self) -> impl Iterator<Item = &Entry> {
         self.entries
             .iter()
             .flatten()
-            .filter(|entry| entry.since.is_none())
+            .filter(|entry| !entry.logged_in)
     }
 
-    /// `users` is `null` when only the text is known. Times are RFC 3339 in UTC.
+    /// `users` is `null` when only the text is known. Times are RFC 3339 in
+    /// UTC and `null` when the reply did not carry them: `logged_in` and
+    /// `eta_text` then say what is known.
     pub fn json(&self) -> Value {
         let time = |time: Option<DateTime<Utc>>| time.map(|time| time.to_rfc3339());
         json!({
@@ -353,8 +371,10 @@ impl Listing {
                 .iter()
                 .map(|entry| json!({
                     "user": entry.user,
+                    "logged_in": entry.logged_in,
                     "logged_in_since": time(entry.since),
                     "eta": time(entry.eta),
+                    "eta_text": entry.eta_text,
                 }))
                 .collect::<Vec<_>>()),
             "message": self.message,

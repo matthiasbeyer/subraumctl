@@ -7,12 +7,18 @@ use ratatui::widgets::{Cell, Paragraph, Row, Table, TableState, Wrap};
 use crate::app::{App, FocusZone};
 use crate::display::UNKNOWN;
 use crate::hits::{Hit, table_rows};
+use crate::restart;
+use crate::settings::{Live, Pending};
 use subraumctl_config::Source;
 
 use super::{focused_border, panel, selection_style};
 
 /// Shown where an option has no value.
 const UNSET: &str = "-";
+/// After the name of an option that an edit changes in the running session.
+const LIVE: &str = "•";
+/// After a file value that waits for a restart.
+const PENDING: &str = "*";
 
 pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
     let rows = Layout::vertical([Constraint::Min(4), Constraint::Length(4)]).split(area);
@@ -42,15 +48,15 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
                 Source::Default => muted,
             };
             let file = setting.file_shown();
-            // The file was edited since the start: the next start differs.
             // A flag or environment value hides the file either way.
-            let pending = match setting.source {
-                Source::Flag | Source::Env => false,
-                Source::File => file != setting.shown(),
-                Source::Default => file.is_some(),
+            let pending = state.pending(index) == Pending::Restart;
+            let name = setting.option.name();
+            let live = match Live::of(&name) {
+                Some(_) => format!(" {LIVE}"),
+                None => String::new(),
             };
             Row::new(vec![
-                Cell::from(format!(" {}", setting.option.name())),
+                Cell::from(format!(" {name}{live}")),
                 // Without a value the program decides; say how, if known.
                 match (setting.shown(), &setting.option.fallback) {
                     (Some(value), _) => Cell::from(value),
@@ -62,7 +68,11 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
                     format!(
                         "{}{}",
                         file.unwrap_or_else(|| UNSET.into()),
-                        if pending { " *" } else { "" }
+                        if pending {
+                            format!(" {PENDING}")
+                        } else {
+                            String::new()
+                        }
                     ),
                     if pending {
                         Style::default().fg(app.theme.accent)
@@ -112,13 +122,27 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
             help
         })
         .unwrap_or_default();
+    let any_live = (state.rows.iter()).any(|row| Live::of(&row.option.name()).is_some());
+    // The content is 56 columns wide in an 80 column terminal: the help of
+    // the option may wrap, the lines after it are kept short.
     let hint = vec![
         Line::from(help),
+        Line::from(format!(
+            "Edits: {}{PENDING} {}",
+            // Not every build has an option that changes at once.
+            if any_live {
+                format!("{LIVE} apply at once, ")
+            } else {
+                String::new()
+            },
+            if restart::SUPPORTED {
+                "apply after a restart (a)"
+            } else {
+                "apply at the next start"
+            }
+        )),
         Line::from(Span::styled(file, muted)),
-        Line::from(
-            "Edits are written to the config file and apply at the next start (* = pending).",
-        ),
-        Line::from("This session keeps the values under \"In effect\"; a flag or env value wins."),
+        Line::from("A flag or environment variable wins over the file."),
     ];
     frame.render_widget(Paragraph::new(hint).wrap(Wrap { trim: true }), rows[1]);
 }

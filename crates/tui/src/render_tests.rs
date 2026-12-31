@@ -265,8 +265,10 @@ fn load(app: &mut App) {
                             let time = chrono::DateTime::from_timestamp(1_798_646_400 + index, 0);
                             subraumctl_presence::Entry {
                                 user: format!("someone with a fairly long name {index}"),
+                                logged_in: index % 2 == 0,
                                 since: time.filter(|_| index % 2 == 0),
                                 eta: time.filter(|_| index % 2 == 1),
+                                eta_text: None,
                             }
                         })
                         .collect(),

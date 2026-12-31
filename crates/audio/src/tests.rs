@@ -38,6 +38,7 @@ fi
 case "$*" in
     "list sinks") emit "$dir/$server.sinks" ;;
     "list short modules") emit "$dir/$server.modules" ;;
+    "list short sinks") emit "$dir/$server.outputs" ;;
     subscribe) emit "$dir/$server.events" ;;
     load-module*)
         number=40
@@ -96,9 +97,11 @@ impl Fake {
         Self { dir }
     }
 
+    /// The default hosts, except that elab has none.
     fn options(&self) -> Options {
         Options {
             pactl: self.dir.join("pactl"),
+            hosts: Hosts::with_overrides(&["elab=".parse().unwrap()]),
             ..Options::default()
         }
     }
@@ -293,6 +296,25 @@ async fn connect_is_idempotent_and_disconnect_finds_tunnels_by_prefix() {
 }
 
 #[tokio::test]
+async fn a_tunnel_output_is_there_only_once_the_server_lists_it() {
+    let fake = Fake::new();
+    let options = fake.options();
+    let name = "subraumctl.audio.hack";
+    fake.write(
+        "local.outputs",
+        "57\talsa_output.analog\tPipeWire\ts32le\tSUSPENDED\n",
+    );
+    assert!(!wait_for_output(&options, name, Duration::ZERO).await);
+    fake.write(
+        "local.outputs",
+        "57\talsa_output.analog\tPipeWire\ts32le\tSUSPENDED\n\
+         1676\tsubraumctl.audio.hack\tPipeWire\ts16le\tSUSPENDED\n",
+    );
+    assert!(wait_for_output(&options, name, Duration::ZERO).await);
+    assert!(!output_exists(&options, "subraumctl.audio").await.unwrap());
+}
+
+#[tokio::test]
 async fn exit_cleanup_unloads_only_the_named_tunnels() {
     let fake = Fake::new();
     let options = fake.options();
@@ -319,4 +341,53 @@ async fn a_burst_of_events_is_one_change() {
     assert!(subscription.changed(quiet).await);
     // The script has ended: the subscription is over.
     assert!(!subscription.changed(quiet).await);
+}
+
+#[tokio::test]
+async fn the_soundboard_volume_is_set_on_the_room_host_within_the_maximum() {
+    let fake = Fake::new();
+    fake.write("gretel.sinks", HACK_SINKS);
+    let options = fake.options();
+
+    set_soundboard_volume(&options, AudioRoom::Hack, 60, false)
+        .await
+        .unwrap();
+    set_soundboard_volume(&options, AudioRoom::Hack, 150, true)
+        .await
+        .unwrap();
+    assert_eq!(
+        fake.calls(),
+        [
+            "-s tcp:gretel set-sink-volume notify.hack 60%",
+            "-s tcp:gretel set-sink-volume notify.hack 150%",
+        ]
+    );
+
+    // Refused before pactl runs: too loud, or nowhere to send it.
+    assert_eq!(
+        set_soundboard_volume(&options, AudioRoom::Hack, 101, false).await,
+        Err(Error::TooLoud {
+            percent: 101,
+            maximum: 100
+        })
+    );
+    assert_eq!(
+        soundboard_volume_invocation(&options, AudioRoom::Hack, 201, true),
+        Err(Error::TooLoud {
+            percent: 201,
+            maximum: 200
+        })
+    );
+    assert_eq!(
+        set_soundboard_volume(&options, AudioRoom::Elab, 60, false).await,
+        Err(Error::NoHost(Place::Room(AudioRoom::Elab)))
+    );
+    assert_eq!(fake.calls().len(), 2);
+    // hensel does not answer.
+    assert_eq!(
+        set_soundboard_volume(&options, AudioRoom::Make, 60, false).await,
+        Err(Error::Failed {
+            message: "Connection failure: Connection refused".into()
+        })
+    );
 }

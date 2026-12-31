@@ -5,7 +5,9 @@ use serde_json::json;
 
 use crate::cli::{GlobalArgs, PresenceCommand, greeting_scripts_accept};
 use crate::output::{self, DryRun};
-use crate::presence::{EtaOutcome, Listing, Options, Request, Response, local_time, transport};
+use crate::presence::{
+    Entry, EtaOutcome, Listing, Options, Request, Response, local_time, transport,
+};
 
 pub async fn run(global: &GlobalArgs, command: PresenceCommand) -> Result<()> {
     // Only a configured name is an identity; the default sender name is not.
@@ -56,6 +58,22 @@ pub async fn run(global: &GlobalArgs, command: PresenceCommand) -> Result<()> {
     Ok(())
 }
 
+/// A text-only reply does not say since when someone is logged in, and it
+/// gives an ETA as the service's own text instead of a time.
+fn list_line(entry: &Entry) -> String {
+    let detail = if entry.logged_in {
+        entry
+            .since
+            .map(|since| format!("since {}", local_time(since)))
+            .unwrap_or_default()
+    } else if let Some(eta) = entry.eta {
+        format!("at {}", local_time(eta))
+    } else {
+        output::escape_control(entry.eta_text.as_deref().unwrap_or("?")).to_string()
+    };
+    format!("  {}  {detail}", output::escape_control(&entry.user))
+}
+
 fn print_list(global: &GlobalArgs, listing: &Listing) {
     if global.json {
         println!("{}", listing.json());
@@ -65,28 +83,20 @@ fn print_list(global: &GlobalArgs, listing: &Listing) {
         return;
     }
     if listing.entries.is_none() {
-        // Without usable data, EDI's own text is all there is.
+        // Neither data nor a text that can be read: EDI's text is all there is.
         println!("{}", output::escape_control_lines(&listing.message));
         return;
     }
-    for (title, entries, time) in [
-        (
-            "Logged in:",
-            listing.logged_in().collect::<Vec<_>>(),
-            "since",
-        ),
-        ("ETA:", listing.etas().collect(), "at"),
+    for (title, entries) in [
+        ("Logged in:", listing.logged_in().collect::<Vec<_>>()),
+        ("ETA:", listing.etas().collect()),
     ] {
         if entries.is_empty() {
             continue;
         }
         println!("{title}");
         for entry in entries {
-            println!(
-                "  {}  {time} {}",
-                output::escape_control(&entry.user),
-                entry.since.or(entry.eta).map_or("?".into(), local_time)
-            );
+            println!("{}", list_line(entry).trim_end());
         }
     }
     if listing.entries.as_ref().is_some_and(Vec::is_empty) {

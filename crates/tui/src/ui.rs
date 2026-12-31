@@ -461,6 +461,8 @@ fn draw_popups(frame: &mut Frame, area: Rect, app: &App) {
         }
         #[cfg(feature = "self-update")]
         Popup::UpdateRestart { .. } => {}
+        #[cfg(feature = "config")]
+        Popup::Restart { .. } => {}
         #[cfg(feature = "self-update")]
         Popup::UpdateOffer {
             release,
@@ -709,6 +711,13 @@ impl Confirm {
                 ],
                 "Restart",
                 70,
+            ),
+            #[cfg(feature = "config")]
+            Popup::Restart { lines, .. } => (
+                "Apply settings",
+                lines.iter().cloned().map(owned_line).collect(),
+                "Restart",
+                80,
             ),
             _ => return None,
         };

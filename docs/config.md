@@ -161,13 +161,57 @@ then, dimmed, where its help text says so: `client-id` shows
 | `↑` `↓` `PgUp` `PgDn` | select an option |
 | `Enter` | edit the value in a text field; a flag toggles at once |
 | `x` | remove the option from the file |
+| `a` | apply the edits: restart the TUI, after a confirmation |
 | `r` | read the file again |
 | `Esc` | leave the text field without saving |
 
-An edit is checked like the flag's value and written to the file at once. It
-applies at the next start: the running session keeps the values under "In
-effect", and no setting is changed live. A `*` marks a file value that differs
-from the running one. A value from a flag or an environment variable keeps
-winning over the file, also after the next start. Passwords are masked in the
-list and while they are typed. Nothing is sent to the subraum, so safe mode
-does not ask for confirmation. With `--no-config` the tab is read-only.
+An edit is checked like the flag's value and written to the file at once.
+Passwords are masked in the list and while they are typed. Nothing is sent to
+the subraum, so safe mode does not ask for confirmation. With `--no-config`
+the tab is read-only.
+
+When an edit takes effect depends on the option:
+
+| Mark | Meaning |
+|---|---|
+| `•` after the option | the edit applies to the running session at once |
+| `*` after the file value | the file differs from the value in effect; the edit applies at the next start |
+
+A value from a flag or an environment variable keeps winning over the file,
+now and after any restart. Such an edit is saved, changes nothing, and gets
+no `*`; the status line says which of the two wins.
+
+### Applying by restart
+
+`a` restarts the TUI in place with the arguments and the environment it was
+started with, so every `*` edit applies. It always asks first, also with safe
+mode off, and the popup lists what the restart interrupts in this run:
+
+- The MQTT connection drops and is made again (with `--no-connect` it stays
+  closed).
+- Audio tunnels of this run are removed.
+- With `--auto-logout` you are logged out if this run logged you in, and with
+  `--auto-login` you are logged in again. The room hears both.
+
+A restart is an exit followed by a start; see
+[the restart after an update](update.md#in-the-tui), which works the same way.
+Without a `*` edit, `a` only says that there is nothing to apply. When the
+only edits are overridden by a flag or an environment variable, it says that
+instead: a restart would not change them.
+
+### Options that apply at once
+
+Only `user` does, in a build with presence. A new name is used from the next
+command on: for MQTT commands, heating, soundboard, presence and, unless
+Pizzamat has a name of its own (`--pizzamat-user` or typed on its tab), for
+Pizzamat orders. Removing the option means no personal name: commands are
+sent as `subraumctl`, and login, logout and ETA are refused as when started
+without `--user`. A command already on its way keeps the old name.
+
+The name is not changed while this run has a login of its own that is not
+logged out again, or waits for the answer to one: `--auto-logout` would log
+out the new name and leave the old one logged in. The status line says so,
+the edit is saved and marked `*`. Log out on the Presence tab and save the
+name again, or restart with `a`, which logs the old name out first. Changing
+the name never sends a login or logout by itself, and `--auto-login` is not
+repeated for the new name.

@@ -1244,6 +1244,24 @@ pub enum AudioCommand {
         raise_maximum: bool,
     },
 
+    /// Set the volume of a room's soundboard sink (pactl, not EDI)
+    ///
+    /// Runs pactl set-sink-volume on notify.<room> of the room's sound
+    /// server. EDI's volume command only reaches the music sink.
+    #[cfg(feature = "audio-pulse")]
+    SoundboardVolume {
+        #[arg(value_enum)]
+        room: AudioRoom,
+
+        /// Volume in percent (0..=100, or up to 200 with --raise-maximum)
+        #[arg(value_parser = clap::value_parser!(u8).range(0..=200))]
+        percent: u8,
+
+        /// Allow more than 100 percent
+        #[arg(long)]
+        raise_maximum: bool,
+    },
+
     /// Read volume, mute and attach state from the room sound servers
     ///
     /// Read-only, through pactl. A host that does not answer is reported for
@@ -2535,7 +2553,7 @@ mod tests {
             "audio",
             "status",
             "--audio-host",
-            "elab=knusper",
+            "elab=knusper:4713",
             "--audio-host",
             "make=,master=10.0.0.1:4713",
             "--pactl",
@@ -2545,7 +2563,7 @@ mod tests {
         let options = Options::from(&cli.resolved_global());
         assert_eq!(
             options.hosts.get(Place::Room(AudioRoom::Elab)),
-            Some("knusper")
+            Some("knusper:4713")
         );
         assert_eq!(options.hosts.get(Place::Room(AudioRoom::Make)), None);
         assert_eq!(

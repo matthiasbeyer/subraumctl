@@ -133,7 +133,7 @@ fn draw_list(frame: &mut Frame, area: Rect, app: &App) {
         return;
     };
     let Some(entries) = &listing.entries else {
-        // No usable data in the reply: EDI's own text is all there is.
+        // Neither data nor a readable list: EDI's own text is all there is.
         frame.render_widget(
             Paragraph::new(listing.message.as_str())
                 .wrap(Wrap { trim: false })
@@ -150,10 +150,18 @@ fn draw_list(frame: &mut Frame, area: Rect, app: &App) {
         return;
     }
     let rows = entries.iter().map(|entry| {
-        let (status, time) = match (entry.since, entry.eta) {
-            (Some(since), _) => ("logged in", format!("since {}", local_time(since))),
-            (None, Some(eta)) => ("ETA", local_time(eta)),
-            (None, None) => ("", String::new()),
+        // A text-only reply has no login time and gives the ETA as text.
+        let (status, time) = if entry.logged_in {
+            let time = entry.since.map_or("here".into(), |since| {
+                format!("since {}", local_time(since))
+            });
+            ("logged in", time)
+        } else if let Some(eta) = entry.eta {
+            ("ETA", local_time(eta))
+        } else if let Some(text) = &entry.eta_text {
+            ("ETA", single_line(text))
+        } else {
+            ("", String::new())
         };
         Row::new(vec![single_line(&entry.user), status.to_string(), time])
     });

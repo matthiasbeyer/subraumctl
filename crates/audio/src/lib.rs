@@ -1,9 +1,10 @@
 //! What the room sound servers are doing, and tunnels from this computer to
 //! them, through the `pactl` command of PulseAudio or PipeWire.
 //!
-//! Volume, mute and attach commands are not sent from here: they stay on
-//! MQTT. This package only reads, except for the tunnel modules it loads into
-//! the sound server of this computer.
+//! The music volume, mute and attach commands are not sent from here: they
+//! stay on MQTT. This package reads, loads tunnel modules into the sound
+//! server of this computer, and makes one change on a room host: the volume
+//! of its soundboard sink, which EDI has no working command for.
 
 mod hosts;
 mod pactl;
@@ -182,6 +183,43 @@ async fn read_sinks(pactl: &Pactl, server: &str) -> Result<Vec<(String, SinkStat
     Ok(parse::sinks_text(&pactl.run(&list).await?))
 }
 
+/// The pactl call of [`set_soundboard_volume`]. Above 100 percent is refused
+/// unless `raise_maximum` allows up to 200, like the music volume.
+pub fn soundboard_volume_invocation(
+    options: &Options,
+    room: AudioRoom,
+    percent: u8,
+    raise_maximum: bool,
+) -> Result<Invocation, Error> {
+    let maximum = if raise_maximum { 200 } else { 100 };
+    if percent > maximum {
+        return Err(Error::TooLoud { percent, maximum });
+    }
+    let place = Place::Room(room);
+    let server = options.server(place).ok_or(Error::NoHost(place))?;
+    Ok(Invocation::new(
+        Some(&server),
+        &[
+            "set-sink-volume",
+            &Stream::Soundboard.sink(place),
+            &format!("{percent}%"),
+        ],
+    ))
+}
+
+/// Set the volume of a room's soundboard sink on the room's host. This is the
+/// one change made there through pactl: EDI's volume command only reaches the
+/// music sink.
+pub async fn set_soundboard_volume(
+    options: &Options,
+    room: AudioRoom,
+    percent: u8,
+    raise_maximum: bool,
+) -> Result<(), Error> {
+    let invocation = soundboard_volume_invocation(options, room, percent, raise_maximum)?;
+    options.pactl().run(&invocation).await.map(drop)
+}
+
 /// A tunnel sink on this computer that plays into a remote sink.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Tunnel {
@@ -311,6 +349,42 @@ pub async fn connect(options: &Options, target: Target) -> Result<Connected, Err
         })?,
     };
     Ok(Connected::Created(tunnel))
+}
+
+/// How long the sound server of this computer may take until the output of a
+/// new tunnel exists. PipeWire creates it only once it has reached the room's
+/// server, which took several seconds where it was tried.
+pub const OUTPUT_WAIT: Duration = Duration::from_secs(15);
+const OUTPUT_POLL: Duration = Duration::from_millis(300);
+
+fn list_outputs() -> Invocation {
+    Invocation::new(None, &["list", "short", "sinks"])
+}
+
+/// Whether the sound server of this computer has an output of that name.
+/// Loading the tunnel module does not mean it has: see [`OUTPUT_WAIT`].
+pub async fn output_exists(options: &Options, sink_name: &str) -> Result<bool, Error> {
+    let printed = options.pactl().run(&list_outputs()).await?;
+    Ok(printed
+        .lines()
+        .any(|line| line.split('\t').nth(1) == Some(sink_name)))
+}
+
+/// Wait until the output of a tunnel exists, at most `wait`. `false` when it
+/// did not appear or cannot be asked for.
+pub async fn wait_for_output(options: &Options, sink_name: &str, wait: Duration) -> bool {
+    let deadline = tokio::time::Instant::now() + wait;
+    loop {
+        match output_exists(options, sink_name).await {
+            Ok(true) => return true,
+            Err(_) => return false,
+            Ok(false) => {}
+        }
+        if tokio::time::Instant::now() + OUTPUT_POLL > deadline {
+            return false;
+        }
+        tokio::time::sleep(OUTPUT_POLL).await;
+    }
 }
 
 /// Unload the tunnel for `target`, or every tunnel with `None`. Returns what

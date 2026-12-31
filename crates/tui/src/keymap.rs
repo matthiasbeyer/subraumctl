@@ -138,17 +138,24 @@ const CONTENT_SMOOTHIE: &[KeyBinding] = &[
 ];
 
 const CONTENT_AUDIO: &[KeyBinding] = &[
-    long("↑ ↓", "select room control", "control"),
-    long("← → +/-", "adjust focused volume", "volume"),
+    long("← →", "select room", "room"),
+    long("↑ ↓ +/-", "choose volume of the room", "volume"),
+    long("Enter", "send the chosen volumes", "send"),
+    long("m", "mute/unmute room", "mute"),
+    long("a d", "attach/detach room", "attach/detach"),
+    #[cfg(feature = "audio-pulse")]
     long(
-        "Enter/Space",
-        "activate focused control / toggle max",
-        "send/toggle",
+        "p",
+        "play from this computer to the room (toggle)",
+        "play to",
     ),
-    long("a d", "attach/detach focused room", "attach/detach"),
+    #[cfg(feature = "audio-pulse")]
+    long(", .", "choose soundboard volume of the room", "soundboard"),
     long("A D", "attach/detach all rooms", "all rooms"),
+    long("M", "raise maximum volume to 200% (toggle)", "max 200%"),
     long("digits", "set exact volume %", "exact %"),
     long("Home End", "volume min/max", "min/max"),
+    long("Esc", "discard the unsent volume", "discard"),
 ];
 
 const CONTENT_THEME: &[KeyBinding] = &[
@@ -200,6 +207,12 @@ const CONTENT_SETTINGS: &[KeyBinding] = &[
         "edit",
     ),
     long("x", "remove from the config file", "unset"),
+    #[cfg(unix)]
+    long(
+        "a",
+        "apply the edits: restart with the same arguments (asks first)",
+        "apply",
+    ),
     long("Esc", "leave the text field", "cancel"),
     help_only("r", "read the config file again"),
 ];
@@ -387,9 +400,12 @@ pub fn help_text() -> String {
     #[cfg(feature = "config")]
     {
         text.push_str("\nSettings\n");
-        text.push_str("  Edits on the Settings tab are written to the config file and apply\n");
-        text.push_str("  at the next start; nothing is sent, so safe mode does not ask.\n");
-        text.push_str("  A flag or environment variable still wins over the file.\n");
+        text.push_str("  Edits on the Settings tab are written to the config file; nothing\n");
+        text.push_str("  is sent, so safe mode does not ask. An option marked • changes in\n");
+        text.push_str("  the running session at once. The others apply at the next start:\n");
+        text.push_str("  a restarts with the same arguments, after a confirmation that says\n");
+        text.push_str("  what the restart interrupts. A flag or environment variable still\n");
+        text.push_str("  wins over the file.\n");
     }
     text
 }

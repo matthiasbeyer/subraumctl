@@ -92,6 +92,9 @@ next start.
 A restart is an exit followed by a start. Audio tunnels of this run are
 removed, and with `--auto-logout` and `--auto-login` you are logged out and in
 again, which the room hears; choose **Cancel** and restart later to avoid it.
+The Settings tab restarts the same way to apply edited options, see
+[Applying by restart](config.md#applying-by-restart); it runs the executable
+the TUI was started from, the restart after an update the installed one.
 The offer and the restart question never open while you type into a field;
 the status line says that an update is available instead.
 

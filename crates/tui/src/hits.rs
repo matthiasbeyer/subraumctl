@@ -45,6 +45,8 @@ pub enum Hit {
     SmoothieApply,
     SmoothieZero,
     ThemeRoles,
+    /// A card of the Audio tab, or its line in the narrow layout.
+    AudioCard(usize),
     SoundboardSearch,
     SoundboardResults,
     #[cfg(feature = "user")]

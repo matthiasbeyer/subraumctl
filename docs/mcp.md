@@ -169,9 +169,10 @@ euros, and set the transaction comment to exactly `triggered by mcp`.
 See [Strichliste setup and API contract](strichliste.md).
 
 `presence_list` takes no arguments and returns who is logged in at the space
-(`users` with `user`, `logged_in_since` and `eta`, times as RFC 3339 in UTC)
-plus the service's own text in `message`; `users` is `null` when the service
-sent only text. Names are cut to 300 characters and the text to 4000. This
+(`users` with `user`, `logged_in`, `logged_in_since`, `eta` and `eta_text`,
+as [`presence list --json`](presence.md) prints them) plus the service's own
+text in `message`; `users` is `null` when that text could not be read as a
+list. Names are cut to 300 characters and the text to 4000. This
 tells the agent who is in the room: set `presence = "x"` to keep that from it.
 There are deliberately no login, logout or ETA tools, and `presence = "w"`
 adds none: a login is announced in the room and belongs to a person. The tool

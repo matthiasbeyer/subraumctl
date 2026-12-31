@@ -18,8 +18,10 @@ It runs the `pactl` program (PulseAudio or PipeWire, from `pulseaudio-utils` or
 below fail with one message saying so, the Audio tab says that there is no
 read-back, and everything else works as before.
 
-Commands are still sent over MQTT only. `subraumctl` never sets a volume, a
-mute or a module on a room host through `pactl`.
+Commands are still sent over MQTT, with one exception: the
+[soundboard volume](#soundboard-volume) of a room is set through `pactl` on
+the room's host, because EDI cannot do it. `subraumctl` never sets the music
+volume, a mute or a module on a room host through `pactl`.
 
 ## How the rooms are wired
 
@@ -29,7 +31,7 @@ mute or a module on a room host through `pactl`.
 | hack | `gretel` | PulseAudio 12.2 | `audio.hack`, `notify.hack` |
 | make | `hensel` | PulseAudio 12.2 | `audio.make`, `notify.make` |
 | cook | `hexe` | PulseAudio 12.2 | `audio.cook`, `notify.cook` |
-| elab | not known | | |
+| elab | `knusper` | not verified | `audio.elab`, `notify.elab` (assumed) |
 
 The master sends its two sinks as RTP to multicast addresses. Every room host
 has one `module-rtp-recv` per stream that plays what it receives into
@@ -37,8 +39,13 @@ has one `module-rtp-recv` per stream that plays what it receives into
 room's sound card. The servers accept anonymous TCP connections from the
 space's network, which is what `pactl -s tcp:<host>` uses.
 
-elab has no default host, so it is shown as `no host` until one is given with
-`--audio-host elab=<host>`.
+> [!NOTE]
+> The sound server of `knusper` was not looked at. Its sinks are assumed to
+> follow the pattern of the other rooms, `audio.elab` and `notify.elab`. If
+> they are named differently, elab shows `no sink`.
+
+A room whose host was removed with an empty `--audio-host <room>=` is shown as
+`no host`.
 
 ## Reading the state
 
@@ -48,7 +55,7 @@ ROOM    HOST        MUSIC      SOUNDBOARD ATTACHED
 hack    gretel      65%        73%        yes
 make    hensel      host unreachable: Connection failure: Connection refused
 cook    hexe        40% muted  73%        no
-elab    —           no host
+elab    knusper     50%        73%        yes
 master  audiomaster 100%       100%       —
 $ subraumctl audio status hack --json
 {"rooms":[{"attached":true,"host":"gretel","music":{"muted":false,"receiver":true,"sink":"audio.hack","volume":65},"room":"hack","soundboard":{"muted":false,"receiver":true,"sink":"notify.hack","volume":73},"status":"ok"}]}
@@ -83,17 +90,81 @@ dry-run: local exec pactl -s tcp:gretel list short modules
 > load that module. If they work differently, for example by moving or muting
 > the stream, the attached column is wrong while volume and mute stay correct.
 
+## Soundboard volume
+
+```sh
+subraumctl audio soundboard-volume hack 60
+subraumctl audio soundboard-volume hack 120 --raise-maximum
+```
+
+This sets the volume of `notify.<room>`, the sink the soundboard and the
+announcements play on.
+
+> [!IMPORTANT]
+> This command bypasses EDI. It runs
+> `pactl -s tcp:<host> set-sink-volume notify.<room> <percent>%` against the
+> room's sound server. EDI's `edi/cmd/volume` only reaches the music sink:
+> sent with `notify.hack 60%` it was accepted and changed nothing, while the
+> `pactl` call above changed the sink on `gretel`. So EDI does not know about
+> the change and nobody is named as its author.
+
+The limits are those of the music volume: 0 to 100 percent, up to 200 with
+`--raise-maximum`. `--dry-run` prints the call, `--json` prints
+`{"status":"set","room":…,"host":…,"sink":…,"volume":…}`. A room without a
+host and a host that does not answer are errors. There is no such command for
+the master.
+
+```console
+$ subraumctl --dry-run audio soundboard-volume hack 60
+dry-run: local exec pactl -s tcp:gretel set-sink-volume notify.hack 60%
+```
+
 ## In the TUI
 
-With `audio-pulse` the Audio tab shows what the rooms report:
+The Audio tab has one card per room. `←` `→` select a card, every other key
+acts on the selected room:
 
-- The volume slider, mute and attach/detach show the state of `audio.<room>`
-  whenever it is known. Otherwise they fall back to the last value set in the
-  running session, or `?`.
-- Below the controls each room shows its soundboard sink read-only as
-  `sfx <percent>` (with `muted`), or `host unreachable`, `no host`, or `not
-  read yet`.
-- The line above the rooms shows the two master sinks.
+| Key | Action |
+|---|---|
+| `←` `→` | select the room |
+| `↑` `↓`, `+` `-`, `Home` `End` | choose a volume on the slider; nothing is sent |
+| digits | type an exact volume; `Enter` sends it |
+| `,` `.` (or `<` `>`) | choose a [soundboard volume](#soundboard-volume); nothing is sent (`audio-pulse` only) |
+| `Enter` | send the chosen volume; with a music and a soundboard volume chosen, both |
+| `Esc` | discard what was chosen (a second `Esc` leaves the tab) |
+| `m` | mute or unmute |
+| `a` `d` | attach, detach |
+| `A` `D` | attach, detach all rooms |
+| `M` | raise the maximum volume to 200%, or lower it again |
+| `p` | play from this computer to the room, or stop (`audio-pulse` only) |
+
+A chosen volume that was not sent is shown next to the current one, as
+`65%→55%` and as a marker beside the slider. It stays until it is sent or
+discarded with `Esc`: selecting another room keeps it, and so does a new
+reading from the room. In safe mode every command is confirmed as before.
+
+Without `audio-pulse` the tab says that the build cannot read the volume, and
+the cards show what was last sent in the running session, or `?`.
+
+With `audio-pulse` the cards show what the rooms report:
+
+- The slider, `muted`/`unmuted` and `attached`/`detached` are the state of
+  `audio.<room>` whenever it is known. Otherwise they fall back to the last
+  value set in the running session, or `?`.
+- Below them each card shows the room's soundboard sink (`soundboard`, its
+  volume, and `MUTED`), or `host unreachable`, `no host`, or `not read yet`.
+  `,` and `.` choose a new volume for it, shown as `73%→60%` like the music
+  volume, and `Enter` sets it through `pactl`; the worker then reads the room
+  again. In safe mode this is confirmed with the `pactl` call in the preview;
+  a music volume chosen at the same time is part of the same confirmation.
+  The soundboard mute is only shown.
+- A fifth card, `all rooms`, shows the two master sinks. EDI has no volume or
+  mute command for all rooms at once, and the master's soundboard volume is
+  not set from here, so there only `p`, `A` and `D` do something.
+
+A terminal too narrow for the cards side by side (below 90 columns for the
+tab, about 114 for the terminal) shows the card of the selected room and one
+line per room with its music volume, mute, attach and play-to state.
 
 Nothing is polled. When the tab is opened every host is read once and one
 `pactl -s tcp:<host> subscribe` per reachable host is started; a host is read
@@ -104,8 +175,7 @@ or `r` is pressed.
 
 After a volume, mute or attach command the tab shows the value that was sent
 only until the room's sound server reports the change, which is then read
-back. A slider that was moved but not yet sent is also replaced by the next
-read.
+back. A volume that was chosen but not sent is kept.
 
 `--no-connect` keeps its meaning: nothing is read automatically, and `r` on
 the Audio tab reads once. `--dry-run` reads nothing.
@@ -135,9 +205,20 @@ pactl load-module module-tunnel-sink server=tcp:<host> sink=<remote sink> sink_n
 ```
 
 A new output with the sink name `subraumctl.<remote sink>` appears in the
-volume control. PulseAudio labels it with the remote sink's own description
-followed by `on <user>@<host>` and ignores the requested description; the sink
-name is what identifies it.
+volume control. PipeWire labels it `subraum-<room>`; PulseAudio labels it with
+the remote sink's own description followed by `on <user>@<host>` and ignores
+the requested description. The sink name is what identifies it.
+
+Some desktops do not list it among the outputs. The volume applet of KDE
+Plasma hides outputs that are not hardware until "Show virtual devices" is
+switched on in its menu; its Applications tab, like `pavucontrol`, offers the
+output per application either way.
+
+The module is loaded at once, but the output only exists when the sound
+server of this computer has reached the room's server. With PipeWire that took
+several seconds where it was tried. `connect` therefore waits up to 15 seconds
+for the output and prints a warning if it has not appeared (`output_ready` in
+the JSON output); the TUI says `waiting for the output` and then `Connected`.
 
 > [!WARNING]
 > Everything played to that output is audible in the room, at the room's
@@ -159,9 +240,10 @@ The tunnel belongs to the sound server of this computer and stays loaded after
   `already connected` and not loaded again.
 - `disconnect <target>` unloads that tunnel, `disconnect --all` every tunnel,
   whichever run created it.
-- In the TUI, the first line of the Audio tab has one toggle per room and one
-  for all rooms (`Play to: [x] hack [ ] make …`, `[-]` without a host). In
-  safe mode connecting is confirmed; disconnecting is not.
+- In the TUI, `p` on a card of the Audio tab connects or disconnects that
+  room, or all rooms on the last card; the card says `play to: ON` or `off`
+  (`no host` without a host). In safe mode connecting is confirmed;
+  disconnecting is not.
 - Tunnels created from the TUI are removed when it ends: on a normal exit,
   when a panic unwinds, and on `SIGINT`, `SIGTERM` and `SIGHUP`, which end the
   TUI the normal way.
@@ -177,7 +259,7 @@ The tunnel belongs to the sound server of this computer and stays loaded after
 
 | Option | Environment | Default | Meaning |
 |---|---|---|---|
-| `--audio-host <ROOM>=<HOST>` | `SUBRAUMCTL_AUDIO_HOST` (comma separated) | `hack=gretel`, `make=hensel`, `cook=hexe`, `master=audiomaster`, none for `elab` | sound server of a room or the master; repeatable; `<HOST>` may be `host:port`; an empty host (`make=`) removes it |
+| `--audio-host <ROOM>=<HOST>` | `SUBRAUMCTL_AUDIO_HOST` (comma separated) | `hack=gretel`, `make=hensel`, `cook=hexe`, `elab=knusper`, `master=audiomaster` | sound server of a room or the master; repeatable; `<HOST>` may be `host:port`; an empty host (`make=`) removes it |
 | `--pactl <PATH>` | `SUBRAUMCTL_PACTL` | `pactl` | the program to run |
 | `--audio-timeout <SECONDS>` | `SUBRAUMCTL_AUDIO_TIMEOUT` | `3` | longest a single `pactl` call may take (1–60) |
 
@@ -204,6 +286,9 @@ Not verified, because the real hosts were not used for testing:
 - a tunnel from PulseAudio 17 or PipeWire into a PulseAudio 12.2 server, and
   `module-tunnel-sink` on PipeWire in general,
 - the meaning of "attached" (see above),
-- that the EDI volume and mute commands act on `audio.<room>`.
+- that the EDI volume and mute commands act on `audio.<room>`,
+- `soundboard-volume` as built here. By hand, `pactl -s tcp:gretel
+  set-sink-volume notify.hack 60%` changed the sink and the same request to
+  EDI did not.
 
 The automated tests use a shell script in place of `pactl`.
