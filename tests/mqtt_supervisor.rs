@@ -90,13 +90,7 @@ async fn publishes_and_reports_refused_subscriptions() {
     ));
     // The publish is QoS 0: it is reported once written to the socket, which
     // can be before the broker thread has read it.
-    for _ in 0..200 {
-        if !broker.published().is_empty() {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-    assert_eq!(broker.published().len(), 1);
+    assert_eq!(broker.published_at_least(1).len(), 1);
 
     // All status topics go out in one SUBSCRIBE, for which paho reports
     // refusals as return codes instead of an error.

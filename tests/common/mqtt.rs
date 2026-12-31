@@ -12,7 +12,11 @@ use std::{
     net::{TcpListener, TcpStream},
     sync::{Arc, Mutex},
     thread,
+    time::{Duration, Instant},
 };
+
+/// How long [`Broker::published_at_least`] waits for the messages.
+const PUBLISH_WAIT: Duration = Duration::from_secs(5);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Published {
@@ -67,8 +71,25 @@ impl Broker {
     }
 
     /// Everything clients have published so far.
+    ///
+    /// A QoS 0 publish is not acknowledged: the client is done once the
+    /// packet is written, which can be before the thread serving it here has
+    /// read it. Use [`Self::published_at_least`] to assert on a publish.
     pub fn published(&self) -> Vec<Published> {
         self.published.lock().unwrap().clone()
+    }
+
+    /// Everything clients have published, once that is at least `count`
+    /// messages or [`PUBLISH_WAIT`] has passed.
+    pub fn published_at_least(&self, count: usize) -> Vec<Published> {
+        let deadline = Instant::now() + PUBLISH_WAIT;
+        loop {
+            let published = self.published();
+            if published.len() >= count || Instant::now() >= deadline {
+                return published;
+            }
+            thread::sleep(Duration::from_millis(5));
+        }
     }
 
     /// Every topic filter clients have subscribed to so far.

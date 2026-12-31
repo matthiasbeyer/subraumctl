@@ -23,7 +23,7 @@ fn publish_reaches_the_broker() {
     let output = cli(&broker, &["publish", "test/topic", "hello"]);
     assert!(output.status.success(), "{output:?}");
     assert_eq!(
-        broker.published(),
+        broker.published_at_least(1),
         [Published {
             topic: "test/topic".into(),
             payload: "hello".into(),
